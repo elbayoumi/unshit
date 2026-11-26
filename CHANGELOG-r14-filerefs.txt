@@ -1,6 +1,6 @@
 ### Fixed
 
-- `ts/unused-file` no longer reports tooling entry points that are wired up through `package.json` scripts or through string literals in scanned config files: any `scripts` value token that resolves exactly (relative to that package's directory, with an optional leading `./`) to a scanned file keeps it alive, as does a string literal in a scanned config file (basename like `*.config.*` / `*.rc.*`) resolved relative to the config's directory.
+- `ts/unused-file` no longer reports tooling entry points that are wired up through `package.json` scripts or through string literals in scanned config files: any `scripts` value token that resolves exactly (relative to that package's directory, with an optional leading `./`) to a scanned file keeps it alive, as does a string literal in a scanned config file (basename like `*.config.*`) resolved relative to the config's directory.
 
 ### Known limitations
 

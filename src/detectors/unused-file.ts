@@ -9,8 +9,12 @@ const TS_LIKE = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs']);
 
 const SCRIPT_TOKEN_SPLIT_RE = /[\s"'`]+/;
 
-/** Basename matcher for tooling configs that may carry path string literals, e.g. `vitest.config.ts`. */
-const CONFIG_BASENAME_RE = /\.config\.|rc\./;
+/**
+ * Basename matcher for tooling configs that may carry path string literals,
+ * e.g. `vitest.config.ts`. Dotfile rc configs are never walked, so plain
+ * sources whose names merely contain `rc.` (`src.ts`, `torc.ts`) must not match.
+ */
+const CONFIG_BASENAME_RE = /\.config\./;
 
 function basenameOf(relPath: string): string {
   const idx = relPath.lastIndexOf('/');

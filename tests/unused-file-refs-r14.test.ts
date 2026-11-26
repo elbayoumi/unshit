@@ -94,3 +94,12 @@ test('path strings in ordinary source files do not keep files alive', async () =
   });
   assert.deepEqual(r, ['src/orphan.ts']);
 });
+
+test('sources whose names merely contain rc. are not treated as configs', async () => {
+  const r = await hits({
+    'src/torc.ts': 'export const loader = "./orphan.ts";\n',
+    'src/index.ts': "import { loader } from './torc.js';\nconsole.log(loader);\n",
+    'src/orphan.ts': 'export const orphan = 1;\n',
+  });
+  assert.deepEqual(r, ['src/orphan.ts']);
+});
