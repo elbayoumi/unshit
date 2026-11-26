@@ -13,6 +13,7 @@ import {
   stripCommentsAndStringsPreserveLines,
   walkCssScopes,
 } from './css-parse.js';
+import { expandNestedSelector } from './css-nesting.js';
 
 export const cssNoImportantDetector: Detector = {
   id: 'css/no-important',
@@ -150,13 +151,31 @@ export const cssDuplicateSelectorDetector: Detector = {
       walkCssScopes(clean, (header, scopeStack, selectorStart) => {
         const insideKeyframes = scopeStack.some((s) => /^@(-webkit-|-moz-)?keyframes\b/i.test(s));
         if (insideKeyframes) return;
-        const scopeKey = scopeStack.join(' > ');
+        const atRuleScopeKey = scopeStack
+          .filter((s) => !s.startsWith('RULE:'))
+          .join(' > ');
         if (/^(:root|:host(\(.*\))?|html|body|\*)$/i.test(header.trim())) return;
-        // Same class names across unrelated stylesheets are separate modules, not duplicates.
-        const mapKey = `${file.relPath}::${scopeKey}::${header}`;
-        const list = seen.get(mapKey) ?? [];
-        list.push({ file: file.relPath, line: lineAtOffset(offsets, selectorStart), selector: header });
-        seen.set(mapKey, list);
+        let headersToRecord: string[];
+        if (scopeStack.some((s) => s.startsWith('RULE:'))) {
+          // find immediate parent RULE (last one)
+          let parentHeader = '';
+          for (let i = scopeStack.length - 1; i >= 0; i--) {
+            if (scopeStack[i].startsWith('RULE:')) {
+              parentHeader = scopeStack[i].slice(5);
+              break;
+            }
+          }
+          headersToRecord = expandNestedSelector(parentHeader, header);
+        } else {
+          headersToRecord = [header];
+        }
+        const lineNum = lineAtOffset(offsets, selectorStart);
+        for (const h of headersToRecord) {
+          const mapKey = `${file.relPath}::${atRuleScopeKey}::${h}`;
+          const list = seen.get(mapKey) ?? [];
+          list.push({ file: file.relPath, line: lineNum, selector: header });
+          seen.set(mapKey, list);
+        }
       });
     }
 

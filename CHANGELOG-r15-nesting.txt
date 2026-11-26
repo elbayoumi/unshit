@@ -1,0 +1,2 @@
+### Fixed
+- `css/duplicate-selector` now expands nested CSS/SCSS rules (e.g. `&:hover`, `&.foo`, or a nested selector without `&` treated as a descendant of the parent) against their immediate parent selector before matching, so nested duplicates are reported like their expanded top-level forms. Expansion is skipped for SCSS interpolation/`@extend`/placeholder cases and for BEM-style `&__title`/`&-x` suffix concatenation.
