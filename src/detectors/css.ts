@@ -7,8 +7,10 @@ import {
   isExemptImportantContext,
   lineAtOffset,
   maskColorExemptFunctions,
+  maskColorlessColorCalls,
   maskCustomPropertyValues,
   maskNestedBlocks,
+  maskUrlFunctions,
   normalizeColor,
   stripCommentsAndStringsPreserveLines,
   walkCssScopes,
@@ -97,7 +99,11 @@ export const cssDesignDriftDetector: Detector = {
         (blockText, blockStart, scopeStack) => {
           if (scopeStack.some((entry) => entry.startsWith('RULE:') && /:root\b/i.test(entry.slice(5)))) return;
 
-          const scannable = maskColorExemptFunctions(maskCustomPropertyValues(maskNestedBlocks(blockText)));
+          const base = maskCustomPropertyValues(maskNestedBlocks(blockText));
+          // `keepVars` retains var() contents so rgb()/rgba()/hsl()/hsla() calls
+          // built only from var()/env()/calc-with-var channels are not hardcoded.
+          const keepVars = maskUrlFunctions(base);
+          const scannable = maskColorlessColorCalls(maskColorExemptFunctions(base), keepVars);
           for (const re of HARDCODED_COLOR_RES) {
             re.lastIndex = 0;
             let match: RegExpExecArray | null;

@@ -1,0 +1,4 @@
+## [Unreleased]
+
+### Fixed
+- `css/design-drift` no longer reports `rgb()`/`rgba()`/`hsl()`/`hsla()` as a hardcoded color when no color channel is a literal: calls whose channels come only from `var()`, `env()`, or `calc(...)` referencing `var()`/`env()` are skipped, and a literal alpha component alone (`/ 0.5` or a 4th comma argument) does not make a color hardcoded. Mixed calls like `rgb(var(--r) 0 0)` or `rgb(255 var(--g) 0)` with a literal channel stay flagged; plain `rgb(47 111 237)`, `rgb(47 111 237 / 0.5)` and hex colors are unchanged; `:root` token definitions stay exempt. (polyglot `css/design-drift` FP 2/20 -> 0/20, recall 30/30.)
