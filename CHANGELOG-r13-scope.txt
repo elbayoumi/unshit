@@ -1,0 +1,5 @@
+### Added
+- recall-extra: a seeded synthetic React/TSX corpus (`benchmark/recall-extra/synthetic-react.mjs`) so `react/god-file` is measured: 30/30 recall, 0/20 hard-negative FP (synthetic, labelled so).
+
+### Changed
+- recall-extra: `ts/unused-type-export` injections skip STAR-consumed entry/public-API files, using the dead-export analysis that benchmark/recall uses. Entry-point injections get their own out-of-scope row. In-scope recall goes from 45.6% to 63/64. The one miss, plus 3 misses for other rules, are in zod `fixtures/` files, which the default config does not scan.
