@@ -1,0 +1,6 @@
+## [Unreleased]
+
+### Added
+- `benchmark/recall-extra/`: seeded mutation-injection recall benchmark for `ts/no-double-cast`, `slop/redundant-catch`, `code/high-complexity`, `react/god-file`, `arch/import-cycle`, `ts/unused-type-export`, and `deps/unlisted-dependency`. Includes per-rule positive injections, hard-negative near-misses (FP sanity), Wilson 95% intervals, per-project and pooled reporting, and committed `results.json`.
+- `docs/research/recall-extra.md`: method, measured recall/FP tables, miss analysis, and limitations for the recall-extra benchmark.
+- `tests/recall-extra.test.ts`: fast fixture tests covering each recall-extra injector shape and matcher.
