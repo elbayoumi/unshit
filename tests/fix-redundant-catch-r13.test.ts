@@ -184,3 +184,14 @@ test('slop/redundant-catch: a second --apply is a no-op', async () => {
     assert.equal(await readFile(join(dir, 'src/index.ts'), 'utf8'), UNWRAPPED);
   });
 });
+
+test('slop/redundant-catch: a try that is the body of an if keeps its block so both statements stay guarded', async () => {
+  const before = 'function run(c: boolean) { if (c) try { a(); b(); } catch (e) { throw e; } }\nfunction a() {}\nfunction b() {}\nrun(false);\n';
+  await withTempProject({ 'src/index.ts': before }, async (dir) => {
+    const applied = await fix(dir, true);
+    assert.equal(applied.appliedCount, 1);
+    const updated = await readFile(join(dir, 'src/index.ts'), 'utf8');
+    assert.equal(updated, 'function run(c: boolean) { if (c) { a(); b(); } }\nfunction a() {}\nfunction b() {}\nrun(false);\n');
+    assertCompiles(updated);
+  });
+});

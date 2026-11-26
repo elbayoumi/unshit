@@ -47,6 +47,13 @@ function leaksIntoEnclosingScope(stmt: ts.Statement): boolean {
     || ts.isTypeAliasDeclaration(stmt);
 }
 
+/** True when the try sits in a statement list, so unwrapping keeps one statement per slot. */
+function inStatementList(stmt: ts.Statement): boolean {
+  const parent = stmt.parent;
+  return ts.isBlock(parent) || ts.isSourceFile(parent) || ts.isModuleBlock(parent)
+    || ts.isCaseClause(parent) || ts.isDefaultClause(parent);
+}
+
 /**
  * Rebuilds the replacement text from the try block's own source span. Only
  * leading indentation is adjusted; comments and the original text of the
@@ -137,9 +144,9 @@ function candidateFor(file: FileEntry, sf: ts.SourceFile, finding: Finding): Can
     return { reason: 'multi-line try statement is not at the start of its line' };
   }
 
-  const replacement = replacementFor(
-    sf, content, tryBlock, indent, tryBlock.statements.some(leaksIntoEnclosingScope),
-  );
+  const keepBlock = !inStatementList(tryStmt)
+    || tryBlock.statements.some(leaksIntoEnclosingScope);
+  const replacement = replacementFor(sf, content, tryBlock, indent, keepBlock);
   if (replacement === null) return { reason: 'unexpected indentation inside the try block' };
   return { edit: { startOffset, endOffset, replacement } };
 }
