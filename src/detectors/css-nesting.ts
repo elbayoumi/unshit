@@ -102,3 +102,22 @@ export function expandNestedSelector(parentHeader: string, childHeader: string):
   }
   return out.length > 0 ? out : [childHeader];
 }
+
+/**
+ * Expand a nested selector through every ancestor rule (outermost first).
+ * Returns null when any level cannot be expanded safely (BEM suffixes, SCSS
+ * interpolation, placeholders); callers then keep the raw header together with
+ * the full ancestor chain so unrelated nested rules never collide.
+ */
+export function expandSelectorChain(ancestors: string[], header: string): string[] | null {
+  const levels = [...ancestors, header];
+  let current = splitSelectorList(levels[0] ?? '').map((p) => p.trim()).filter(Boolean);
+  if (current.length === 0 || levels[0]!.includes('#{') || /(^|[\s,])%/.test(levels[0]!)) return null;
+  for (const level of levels.slice(1)) {
+    if (!canExpandNestedSelector(level) || /(^|[\s,])%/.test(level)) return null;
+    const next: string[] = [];
+    for (const parent of current) next.push(...expandNestedSelector(parent, level));
+    current = [...new Set(next)];
+  }
+  return current;
+}

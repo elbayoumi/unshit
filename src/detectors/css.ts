@@ -13,7 +13,7 @@ import {
   stripCommentsAndStringsPreserveLines,
   walkCssScopes,
 } from './css-parse.js';
-import { expandNestedSelector } from './css-nesting.js';
+import { expandSelectorChain } from './css-nesting.js';
 
 export const cssNoImportantDetector: Detector = {
   id: 'css/no-important',
@@ -155,20 +155,11 @@ export const cssDuplicateSelectorDetector: Detector = {
           .filter((s) => !s.startsWith('RULE:'))
           .join(' > ');
         if (/^(:root|:host(\(.*\))?|html|body|\*)$/i.test(header.trim())) return;
-        let headersToRecord: string[];
-        if (scopeStack.some((s) => s.startsWith('RULE:'))) {
-          // find immediate parent RULE (last one)
-          let parentHeader = '';
-          for (let i = scopeStack.length - 1; i >= 0; i--) {
-            if (scopeStack[i].startsWith('RULE:')) {
-              parentHeader = scopeStack[i].slice(5);
-              break;
-            }
-          }
-          headersToRecord = expandNestedSelector(parentHeader, header);
-        } else {
-          headersToRecord = [header];
-        }
+        const ancestors = scopeStack.filter((s) => s.startsWith('RULE:')).map((s) => s.slice(5));
+        // Expand `&` through the whole ancestor chain; when that is not safe, keep the
+        // raw header keyed by the full scope stack so unrelated nested rules never collide.
+        const expanded = ancestors.length > 0 ? expandSelectorChain(ancestors, header) : [header];
+        const headersToRecord = expanded ?? [`${scopeStack.join(' > ')} > ${header}`];
         const lineNum = lineAtOffset(offsets, selectorStart);
         for (const h of headersToRecord) {
           const mapKey = `${file.relPath}::${atRuleScopeKey}::${h}`;

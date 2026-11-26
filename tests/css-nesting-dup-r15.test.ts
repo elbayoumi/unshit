@@ -134,3 +134,68 @@ test('css/duplicate-selector: existing flat duplicate case still reports 1', asy
     },
   );
 });
+
+test('css/duplicate-selector: same nested & under different grandparents is not a duplicate', async () => {
+  await withTempProject(
+    {
+      'style.scss': `.a {
+  .b {
+    &:hover { color: red; }
+  }
+}
+.c {
+  .b {
+    &:hover { color: blue; }
+  }
+}
+`,
+    },
+    async (dir) => {
+      const scan = await runScan(dir, { ...DEFAULT_CONFIG });
+      assert.equal(scan.findings.filter((f) => f.ruleId === 'css/duplicate-selector').length, 0);
+    },
+  );
+});
+
+test('css/duplicate-selector: BEM suffix under different parents is not a duplicate', async () => {
+  await withTempProject(
+    {
+      'style.scss': `.x {
+  &__title { color: red; }
+}
+.y {
+  &__title { color: blue; }
+}
+.z {
+  &__title { color: red; }
+  &__title { color: blue; }
+}
+`,
+    },
+    async (dir) => {
+      const scan = await runScan(dir, { ...DEFAULT_CONFIG });
+      const dups = scan.findings.filter((f) => f.ruleId === 'css/duplicate-selector');
+      // Only the repeated `&__title` inside `.z` is a duplicate.
+      assert.equal(dups.length, 1);
+      assert.equal(dups[0]?.span.line, 9);
+    },
+  );
+});
+
+test('css/duplicate-selector: deep nesting expands through every ancestor', async () => {
+  await withTempProject(
+    {
+      'style.scss': `.a {
+  .b {
+    &:hover { color: red; }
+  }
+}
+.a .b:hover { color: blue; }
+`,
+    },
+    async (dir) => {
+      const scan = await runScan(dir, { ...DEFAULT_CONFIG });
+      assert.equal(scan.findings.filter((f) => f.ruleId === 'css/duplicate-selector').length, 1);
+    },
+  );
+});
