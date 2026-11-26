@@ -1,0 +1,11 @@
+## [Unreleased]
+
+### Added
+
+- `benchmark/polyglot`: deterministic seeded (dev/holdout) synthetic Rust, Python, Dart and CSS projects plus 15 positives and 10 hard negatives per polyglot/CSS rule, a scan-based recall/FP runner with Wilson 95% intervals, and committed `results.json`.
+- `docs/research/polyglot-recall.md`: measured per-seed and pooled recall/FP tables, misses with reasons, clean-base findings, detector-bug reproducers and synthetic-corpus limitations for the polyglot/CSS rules.
+- `tests/polyglot-recall-r14.test.ts`: generator determinism, injector shapes, matcher/evaluator and report-rendering coverage.
+
+### Fixed
+
+- Polyglot benchmark report generation: pooled recall/FP tables and the seed list now render from the measured results instead of undefined variables.
