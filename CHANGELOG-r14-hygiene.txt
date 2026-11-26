@@ -1,0 +1,8 @@
+## [Unreleased]
+
+### Changed
+- Rewrote `benchmark/README.md`: one section per benchmark with purpose, exact command, prerequisites (build first, corpora layout at `/Volumes/data/projects/unshit-bench/corpus` with hono/zod/execa/fastify/commander.js cloned by hand, competitor tools dir), outputs, measured runtime and the research doc it feeds; every documented command was executed in this pass (g4/recall default-output variants run with their own `--out`/`--md`/`--raw` flags instead of overwriting tracked results), and the old head-to-head result tables measured on non-public corpora were retired.
+
+### Added
+- `docs/research/README.md`: index of all 13 reports in `docs/research/` with a one-line summary, the headline number taken from the doc itself and the command that produced it, plus a "Known limits" list collected from the reports (excludes `reviews/`, `studies/` and `PROTOCOL_LANDSCAPE_STUDY.md`, which belong to other work streams).
+- `tests/benchmark-readme-r14.test.ts`: fails the build when a `benchmark/*.mjs` script or a `benchmark/` subfolder is missing from `benchmark/README.md`, when `docs/research/README.md` indexes a path that no longer exists, or when a top-level `docs/research/*.md` report is not indexed, so the two documents cannot silently rot.
