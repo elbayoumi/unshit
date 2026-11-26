@@ -1,0 +1,7 @@
+## [Unreleased]
+
+### Added
+- `benchmark/roadmap-gates.mjs`: measures the three v0.2 ROADMAP gates marked "no benchmark yet" on read-only temp copies of the public corpora (hono, zod, execa, fastify, commander.js; seed 20261129). Gate (a) compares full-scan findings restricted to changed files against `guard --changed` scope after 3 seeded edits per corpus (5/5 equal). Gate (b) times warm `guard --changed` on a generated 1000-file project (cache warmed, 1 edited file, 7 runs): median 2777.5ms, p95 6933.1ms — misses the `< 2s` target. Gate (c) audits every `arch/import-cycle` finding across the 5 corpora by reading source import statements: 6 cycles, 6 TP, 0 FP, 0 unknown. Writes `benchmark/roadmap-gates-results.json` and `docs/research/roadmap-gates.md`; `tests/roadmap-gates-r13.test.ts` covers normalization/comparison helpers.
+
+### Changed
+- `ROADMAP.md`: replaced the three v0.2 "Target (no benchmark yet)" exit criteria (changed-findings parity, warm --changed <2s, import-cycle 0 FP on 3 real repos) with measured results and links to `docs/research/roadmap-gates.md`.
