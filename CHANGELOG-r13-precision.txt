@@ -1,0 +1,2 @@
+### Added
+- Real-world precision audit for sampled findings across hono, zod, execa, fastify, and commander.js: deterministic stratified sampler, manual TP/FP/UNSURE labels, Wilson 95% precision report, and a documented `slop/magic-timer` test-path scope false positive reproducer.
