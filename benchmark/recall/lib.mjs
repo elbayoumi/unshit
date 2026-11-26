@@ -259,6 +259,17 @@ export function injectAll(work, seed, counts, options = {}) {
   return injections;
 }
 
+const DUP_BLOCK_LINES = duplicateBlockSource(0).split('\n').length;
+
+function cloneSides(evidence) {
+  const out = [];
+  for (const part of String(evidence ?? '').split(' <-> ')) {
+    const m = /^(.*):(\d+)-(\d+)$/.exec(part.trim());
+    if (m) out.push({ file: m[1], start: Number(m[2]), end: Number(m[3]) });
+  }
+  return out;
+}
+
 export function findingMatchesInjection(finding, inj) {
   if (finding.ruleId !== inj.ruleId) return false;
   switch (inj.kind) {
@@ -274,8 +285,12 @@ export function findingMatchesInjection(finding, inj) {
     case 'magic-timer':
       return finding.file === inj.file && Math.abs((finding.span?.line ?? -999) - inj.line) <= 3;
     case 'duplicate-block':
-      return (finding.file === inj.file || finding.file === inj.sourceFile) &&
-        (String(finding.evidence).includes(inj.sourceFile) || String(finding.evidence).includes(inj.file) || String(finding.message).includes(inj.marker) || String(finding.evidence).includes(inj.marker));
+      // Evidence is `a:s-e <-> b:s-e`. The injected copy in the target file must
+      // itself be one side of the clone pair. Matching on file names alone was
+      // vacuous: evidence always names finding.file, so any pre-existing clone
+      // in either file used to count as a hit.
+      return cloneSides(finding.evidence).some((side) => side.file === inj.file
+        && side.start <= inj.line + DUP_BLOCK_LINES && side.end >= inj.line);
     default:
       return false;
   }

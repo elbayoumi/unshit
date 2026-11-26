@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-11-26T13:25:00.126Z",
+  "generatedAt": "2026-11-26T13:31:17.477Z",
   "corpusProject": "/Volumes/data/projects/unshit-bench/corpus/hono",
   "corpusProjects": [
     "/Volumes/data/projects/unshit-bench/corpus/hono",
@@ -8,7 +8,7 @@
     "/Volumes/data/projects/unshit-bench/corpus/execa",
     "/Volumes/data/projects/unshit-bench/corpus/fastify"
   ],
-  "workDir": "/var/folders/t7/bd6ryhns66d0tc2yx2m6w2kr0000gn/T/unshit-recall-hono-LSrR29/hono",
+  "workDir": "/var/folders/t7/bd6ryhns66d0tc2yx2m6w2kr0000gn/T/unshit-recall-hono-gEbzZW/hono",
   "seed": 20261127,
   "seeds": {
     "dev": 20261126,
@@ -20,14 +20,33 @@
   "beforeCount": 2242,
   "afterCount": 3172,
   "newFindingCount": 961,
-  "injectedCount": 465,
+  "injectedCount": 467,
   "rules": [
     {
       "ruleId": "code/duplicate-block",
       "outOfScope": false,
-      "injected": 74,
+      "injected": 76,
       "found": 74,
-      "misses": [],
+      "misses": [
+        {
+          "project": "zod",
+          "file": "packages/zod/src/v4/mini/schemas.ts",
+          "line": 2052,
+          "marker": "__unshitRecallDup_16",
+          "kind": "duplicate-block",
+          "reason": "detector bug: clone tokenizer stops before this line (template literal type earlier in file)",
+          "sourceFile": "scripts/triage-signal.ts"
+        },
+        {
+          "project": "zod",
+          "file": "packages/zod/src/v4/classic/schemas.ts",
+          "line": 2941,
+          "marker": "__unshitRecallDup_19",
+          "kind": "duplicate-block",
+          "reason": "detector bug: clone tokenizer stops before this line (template literal type earlier in file)",
+          "sourceFile": "packages/zod/src/v4/classic/checks.ts"
+        }
+      ],
       "projects": [
         {
           "project": "hono",
@@ -36,7 +55,7 @@
         },
         {
           "project": "zod",
-          "injected": 18,
+          "injected": 20,
           "found": 18
         },
         {
@@ -50,11 +69,11 @@
           "found": 16
         }
       ],
-      "recall": 1,
+      "recall": 0.9736842105263158,
       "wilson95": {
-        "low": 0.950650220603614,
-        "high": 1,
-        "center": 1
+        "low": 0.9090337890134194,
+        "high": 0.9927533409248718,
+        "center": 0.9736842105263158
       }
     },
     {
@@ -1381,52 +1400,69 @@
         {
           "name": "hono",
           "path": "/Volumes/data/projects/unshit-bench/corpus/hono",
-          "workDir": "/var/folders/t7/bd6ryhns66d0tc2yx2m6w2kr0000gn/T/unshit-recall-hono-pdv32p/hono",
+          "workDir": "/var/folders/t7/bd6ryhns66d0tc2yx2m6w2kr0000gn/T/unshit-recall-hono-PEk0mU/hono",
           "fileCount": 224,
           "starConsumedCount": 102,
           "beforeCount": 642,
           "afterCount": 882,
           "newFindingCount": 255,
-          "injectedCount": 121,
-          "injectorExcluded": [
+          "injectedCount": 125,
+          "tokenizerBlind": [
             {
               "file": "src/jsx/intrinsic-elements.ts",
               "marker": "__unshitRecallAny_13_975",
               "kind": "no-explicit-any",
-              "reason": "injected text not present in the detector token stream"
+              "note": "scored normally; clone tokenizer stops before this line (template literal type)"
             },
             {
               "file": "src/jsx/intrinsic-elements.ts",
               "marker": "__unshitRecallTimer_1",
               "kind": "magic-timer",
-              "reason": "injected text not present in the detector token stream"
+              "note": "scored normally; clone tokenizer stops before this line (template literal type)"
             },
             {
               "file": "src/types.ts",
               "marker": "__unshitRecallDup_10",
               "kind": "duplicate-block",
-              "reason": "injected text not present in the detector token stream"
+              "note": "scored normally; clone tokenizer stops before this line (template literal type)"
             },
             {
               "file": "src/client/types.ts",
               "marker": "__unshitRecallDup_14",
               "kind": "duplicate-block",
-              "reason": "injected text not present in the detector token stream"
+              "note": "scored normally; clone tokenizer stops before this line (template literal type)"
             }
           ],
           "rules": [
             {
               "ruleId": "code/duplicate-block",
-              "injected": 18,
+              "injected": 20,
               "found": 18,
-              "recall": 1,
+              "recall": 0.9,
               "wilson95": {
-                "low": 0.8241207763533425,
-                "high": 1,
-                "center": 1
+                "low": 0.6989663547715128,
+                "high": 0.9721335187862319,
+                "center": 0.9
               },
               "outOfScope": false,
-              "misses": []
+              "misses": [
+                {
+                  "file": "src/types.ts",
+                  "line": 2783,
+                  "marker": "__unshitRecallDup_10",
+                  "kind": "duplicate-block",
+                  "reason": "detector bug: clone tokenizer stops before this line (template literal type earlier in file)",
+                  "sourceFile": "src/jsx/dom/components.ts"
+                },
+                {
+                  "file": "src/client/types.ts",
+                  "line": 394,
+                  "marker": "__unshitRecallDup_14",
+                  "kind": "duplicate-block",
+                  "reason": "detector bug: clone tokenizer stops before this line (template literal type earlier in file)",
+                  "sourceFile": "src/utils/stream.ts"
+                }
+              ]
             },
             {
               "ruleId": "deps/unused-dependency",
@@ -1443,11 +1479,11 @@
             },
             {
               "ruleId": "slop/magic-timer",
-              "injected": 19,
-              "found": 19,
+              "injected": 20,
+              "found": 20,
               "recall": 1,
               "wilson95": {
-                "low": 0.8318207759473837,
+                "low": 0.8388748419471806,
                 "high": 1,
                 "center": 1
               },
@@ -1456,11 +1492,11 @@
             },
             {
               "ruleId": "ts/no-explicit-any",
-              "injected": 19,
-              "found": 19,
+              "injected": 20,
+              "found": 20,
               "recall": 1,
               "wilson95": {
-                "low": 0.8318207759473837,
+                "low": 0.8388748419471806,
                 "high": 1,
                 "center": 1
               },
@@ -2057,6 +2093,13 @@
             },
             {
               "ruleId": "ts/no-explicit-any",
+              "marker": "__unshitRecallAny_13_975",
+              "kind": "no-explicit-any",
+              "file": "src/jsx/intrinsic-elements.ts",
+              "line": 925
+            },
+            {
+              "ruleId": "ts/no-explicit-any",
               "marker": "__unshitRecallAny_14_430663",
               "kind": "no-explicit-any",
               "file": "adapters/bun/src/index.ts",
@@ -2104,6 +2147,14 @@
               "delay": 7273,
               "file": "src/router/smart-router/router.ts",
               "line": 71
+            },
+            {
+              "ruleId": "slop/magic-timer",
+              "marker": "__unshitRecallTimer_1",
+              "kind": "magic-timer",
+              "delay": 4044,
+              "file": "src/jsx/intrinsic-elements.ts",
+              "line": 926
             },
             {
               "ruleId": "slop/magic-timer",
@@ -2341,6 +2392,15 @@
             },
             {
               "ruleId": "code/duplicate-block",
+              "file": "src/types.ts",
+              "sourceFile": "src/jsx/dom/components.ts",
+              "line": 2783,
+              "sourceLine": 41,
+              "marker": "__unshitRecallDup_10",
+              "kind": "duplicate-block"
+            },
+            {
+              "ruleId": "code/duplicate-block",
               "file": "src/adapter/aws-lambda/handler.ts",
               "sourceFile": "src/utils/url.ts",
               "line": 729,
@@ -2364,6 +2424,15 @@
               "line": 96,
               "sourceLine": 118,
               "marker": "__unshitRecallDup_13",
+              "kind": "duplicate-block"
+            },
+            {
+              "ruleId": "code/duplicate-block",
+              "file": "src/client/types.ts",
+              "sourceFile": "src/utils/stream.ts",
+              "line": 394,
+              "sourceLine": 108,
+              "marker": "__unshitRecallDup_14",
               "kind": "duplicate-block"
             },
             {
@@ -2461,40 +2530,49 @@
         {
           "name": "zod",
           "path": "/Volumes/data/projects/unshit-bench/corpus/zod",
-          "workDir": "/var/folders/t7/bd6ryhns66d0tc2yx2m6w2kr0000gn/T/unshit-recall-zod-h9cbcN/zod",
+          "workDir": "/var/folders/t7/bd6ryhns66d0tc2yx2m6w2kr0000gn/T/unshit-recall-zod-Orxqql/zod",
           "fileCount": 249,
           "starConsumedCount": 60,
           "beforeCount": 1477,
           "afterCount": 1713,
           "newFindingCount": 247,
-          "injectedCount": 123,
-          "injectorExcluded": [
+          "injectedCount": 125,
+          "tokenizerBlind": [
             {
               "file": "packages/zod/src/v4/mini/schemas.ts",
               "marker": "__unshitRecallTimer_16",
               "kind": "magic-timer",
-              "reason": "injected text not present in the detector token stream"
+              "note": "scored normally; clone tokenizer stops before this line (template literal type)"
             },
             {
               "file": "packages/zod/src/v4/mini/schemas.ts",
               "marker": "__unshitRecallDup_8",
               "kind": "duplicate-block",
-              "reason": "injected text not present in the detector token stream"
+              "note": "scored normally; clone tokenizer stops before this line (template literal type)"
             }
           ],
           "rules": [
             {
               "ruleId": "code/duplicate-block",
-              "injected": 19,
+              "injected": 20,
               "found": 19,
-              "recall": 1,
+              "recall": 0.95,
               "wilson95": {
-                "low": 0.8318207759473837,
-                "high": 1,
-                "center": 1
+                "low": 0.763868806553258,
+                "high": 0.9911185511992047,
+                "center": 0.95
               },
               "outOfScope": false,
-              "misses": []
+              "misses": [
+                {
+                  "file": "packages/zod/src/v4/mini/schemas.ts",
+                  "line": 2053,
+                  "marker": "__unshitRecallDup_8",
+                  "kind": "duplicate-block",
+                  "reason": "detector bug: clone tokenizer stops before this line (template literal type earlier in file)",
+                  "sourceFile": "packages/zod/src/v4/core/memoizer.ts"
+                }
+              ]
             },
             {
               "ruleId": "deps/unused-dependency",
@@ -2511,11 +2589,11 @@
             },
             {
               "ruleId": "slop/magic-timer",
-              "injected": 19,
-              "found": 19,
+              "injected": 20,
+              "found": 20,
               "recall": 1,
               "wilson95": {
-                "low": 0.8318207759473837,
+                "low": 0.8388748419471806,
                 "high": 1,
                 "center": 1
               },
@@ -3302,6 +3380,14 @@
             },
             {
               "ruleId": "slop/magic-timer",
+              "marker": "__unshitRecallTimer_16",
+              "kind": "magic-timer",
+              "delay": 9839,
+              "file": "packages/zod/src/v4/mini/schemas.ts",
+              "line": 2052
+            },
+            {
+              "ruleId": "slop/magic-timer",
               "marker": "__unshitRecallTimer_17",
               "kind": "magic-timer",
               "delay": 9413,
@@ -3394,6 +3480,15 @@
               "line": 32,
               "sourceLine": 28,
               "marker": "__unshitRecallDup_7",
+              "kind": "duplicate-block"
+            },
+            {
+              "ruleId": "code/duplicate-block",
+              "file": "packages/zod/src/v4/mini/schemas.ts",
+              "sourceFile": "packages/zod/src/v4/core/memoizer.ts",
+              "line": 2053,
+              "sourceLine": 477,
+              "marker": "__unshitRecallDup_8",
               "kind": "duplicate-block"
             },
             {
@@ -3545,19 +3640,19 @@
         {
           "name": "execa",
           "path": "/Volumes/data/projects/unshit-bench/corpus/execa",
-          "workDir": "/var/folders/t7/bd6ryhns66d0tc2yx2m6w2kr0000gn/T/unshit-recall-execa-9OnVZk/execa",
+          "workDir": "/var/folders/t7/bd6ryhns66d0tc2yx2m6w2kr0000gn/T/unshit-recall-execa-QHEVJk/execa",
           "fileCount": 240,
           "starConsumedCount": 128,
           "beforeCount": 35,
           "afterCount": 288,
           "newFindingCount": 254,
-          "injectedCount": 124,
-          "injectorExcluded": [
+          "injectedCount": 125,
+          "tokenizerBlind": [
             {
               "file": "test-d/methods/bind-override.test-d.ts",
               "marker": "__unshitRecallAny_7_171222",
               "kind": "no-explicit-any",
-              "reason": "injected text not present in the detector token stream"
+              "note": "scored normally; clone tokenizer stops before this line (template literal type)"
             }
           ],
           "rules": [
@@ -3602,11 +3697,11 @@
             },
             {
               "ruleId": "ts/no-explicit-any",
-              "injected": 19,
-              "found": 19,
+              "injected": 20,
+              "found": 20,
               "recall": 1,
               "wilson95": {
-                "low": 0.8318207759473837,
+                "low": 0.8388748419471806,
                 "high": 1,
                 "center": 1
               },
@@ -4161,6 +4256,13 @@
             },
             {
               "ruleId": "ts/no-explicit-any",
+              "marker": "__unshitRecallAny_7_171222",
+              "kind": "no-explicit-any",
+              "file": "test-d/methods/bind-override.test-d.ts",
+              "line": 137
+            },
+            {
+              "ruleId": "ts/no-explicit-any",
               "marker": "__unshitRecallAny_8_876704",
               "kind": "no-explicit-any",
               "file": "test-d/stdio/option/generator-string.test-d.ts",
@@ -4633,14 +4735,14 @@
         {
           "name": "fastify",
           "path": "/Volumes/data/projects/unshit-bench/corpus/fastify",
-          "workDir": "/var/folders/t7/bd6ryhns66d0tc2yx2m6w2kr0000gn/T/unshit-recall-fastify-0aBOqJ/fastify",
+          "workDir": "/var/folders/t7/bd6ryhns66d0tc2yx2m6w2kr0000gn/T/unshit-recall-fastify-ugR3Ja/fastify",
           "fileCount": 34,
           "starConsumedCount": 23,
           "beforeCount": 88,
           "afterCount": 287,
           "newFindingCount": 210,
           "injectedCount": 92,
-          "injectorExcluded": [],
+          "tokenizerBlind": [],
           "rules": [
             {
               "ruleId": "code/duplicate-block",
@@ -5481,15 +5583,15 @@
           {
             "name": "hono",
             "fileCount": 224,
-            "injected": 116,
-            "found": 116,
-            "recall": 1,
+            "injected": 120,
+            "found": 118,
+            "recall": 0.9833333333333333,
             "wilson95": {
-              "low": 0.9679454935003613,
-              "high": 1,
-              "center": 1
+              "low": 0.941264037027841,
+              "high": 0.9954174354340789,
+              "center": 0.9833333333333333
             },
-            "misses": 0,
+            "misses": 2,
             "outOfScope": {
               "injected": 5,
               "found": 0,
@@ -5504,15 +5606,15 @@
           {
             "name": "zod",
             "fileCount": 249,
-            "injected": 118,
-            "found": 118,
-            "recall": 1,
+            "injected": 120,
+            "found": 119,
+            "recall": 0.9916666666666667,
             "wilson95": {
-              "low": 0.9684716609775057,
-              "high": 1,
-              "center": 1
+              "low": 0.9543037087549505,
+              "high": 0.998527444266658,
+              "center": 0.9916666666666667
             },
-            "misses": 0,
+            "misses": 1,
             "outOfScope": {
               "injected": 5,
               "found": 0,
@@ -5527,11 +5629,11 @@
           {
             "name": "execa",
             "fileCount": 240,
-            "injected": 119,
-            "found": 119,
+            "injected": 120,
+            "found": 120,
             "recall": 1,
             "wilson95": {
-              "low": 0.9687283197580606,
+              "low": 0.9689808335812966,
               "high": 1,
               "center": 1
             },
@@ -5571,15 +5673,15 @@
             }
           }
         ],
-        "injectorExcluded": 7,
+        "tokenizerBlind": 7,
         "pooled": {
-          "injected": 440,
-          "found": 440,
-          "recall": 1,
+          "injected": 447,
+          "found": 444,
+          "recall": 0.9932885906040269,
           "wilson95": {
-            "low": 0.99134497522854,
-            "high": 1,
-            "center": 1
+            "low": 0.9804559663908022,
+            "high": 0.9977149435196632,
+            "center": 0.9932885906040269
           }
         },
         "outOfScope": {
@@ -5596,18 +5698,46 @@
           {
             "ruleId": "code/duplicate-block",
             "outOfScope": false,
-            "injected": 73,
+            "injected": 76,
             "found": 73,
-            "misses": [],
+            "misses": [
+              {
+                "project": "hono",
+                "file": "src/types.ts",
+                "line": 2783,
+                "marker": "__unshitRecallDup_10",
+                "kind": "duplicate-block",
+                "reason": "detector bug: clone tokenizer stops before this line (template literal type earlier in file)",
+                "sourceFile": "src/jsx/dom/components.ts"
+              },
+              {
+                "project": "hono",
+                "file": "src/client/types.ts",
+                "line": 394,
+                "marker": "__unshitRecallDup_14",
+                "kind": "duplicate-block",
+                "reason": "detector bug: clone tokenizer stops before this line (template literal type earlier in file)",
+                "sourceFile": "src/utils/stream.ts"
+              },
+              {
+                "project": "zod",
+                "file": "packages/zod/src/v4/mini/schemas.ts",
+                "line": 2053,
+                "marker": "__unshitRecallDup_8",
+                "kind": "duplicate-block",
+                "reason": "detector bug: clone tokenizer stops before this line (template literal type earlier in file)",
+                "sourceFile": "packages/zod/src/v4/core/memoizer.ts"
+              }
+            ],
             "projects": [
               {
                 "project": "hono",
-                "injected": 18,
+                "injected": 20,
                 "found": 18
               },
               {
                 "project": "zod",
-                "injected": 19,
+                "injected": 20,
                 "found": 19
               },
               {
@@ -5621,11 +5751,11 @@
                 "found": 16
               }
             ],
-            "recall": 1,
+            "recall": 0.9605263157894737,
             "wilson95": {
-              "low": 0.9500079920442688,
-              "high": 0.9999999999999998,
-              "center": 1
+              "low": 0.8902521225345447,
+              "high": 0.9864853649054605,
+              "center": 0.9605263157894737
             }
           },
           {
@@ -5666,19 +5796,19 @@
           {
             "ruleId": "slop/magic-timer",
             "outOfScope": false,
-            "injected": 78,
-            "found": 78,
+            "injected": 80,
+            "found": 80,
             "misses": [],
             "projects": [
               {
                 "project": "hono",
-                "injected": 19,
-                "found": 19
+                "injected": 20,
+                "found": 20
               },
               {
                 "project": "zod",
-                "injected": 19,
-                "found": 19
+                "injected": 20,
+                "found": 20
               },
               {
                 "project": "execa",
@@ -5693,22 +5823,22 @@
             ],
             "recall": 1,
             "wilson95": {
-              "low": 0.9530621902878059,
-              "high": 1,
+              "low": 0.9541818704644728,
+              "high": 0.9999999999999999,
               "center": 1
             }
           },
           {
             "ruleId": "ts/no-explicit-any",
             "outOfScope": false,
-            "injected": 58,
-            "found": 58,
+            "injected": 60,
+            "found": 60,
             "misses": [],
             "projects": [
               {
                 "project": "hono",
-                "injected": 19,
-                "found": 19
+                "injected": 20,
+                "found": 20
               },
               {
                 "project": "zod",
@@ -5717,14 +5847,14 @@
               },
               {
                 "project": "execa",
-                "injected": 19,
-                "found": 19
+                "injected": 20,
+                "found": 20
               }
             ],
             "recall": 1,
             "wilson95": {
-              "low": 0.9378821442127971,
-              "high": 1,
+              "low": 0.93982814785791,
+              "high": 0.9999999999999998,
               "center": 1
             }
           },
@@ -6008,14 +6138,14 @@
         {
           "name": "hono",
           "path": "/Volumes/data/projects/unshit-bench/corpus/hono",
-          "workDir": "/var/folders/t7/bd6ryhns66d0tc2yx2m6w2kr0000gn/T/unshit-recall-hono-LSrR29/hono",
+          "workDir": "/var/folders/t7/bd6ryhns66d0tc2yx2m6w2kr0000gn/T/unshit-recall-hono-gEbzZW/hono",
           "fileCount": 224,
           "starConsumedCount": 102,
           "beforeCount": 642,
           "afterCount": 884,
           "newFindingCount": 251,
           "injectedCount": 125,
-          "injectorExcluded": [],
+          "tokenizerBlind": [],
           "rules": [
             {
               "ruleId": "code/duplicate-block",
@@ -7096,40 +7226,57 @@
         {
           "name": "zod",
           "path": "/Volumes/data/projects/unshit-bench/corpus/zod",
-          "workDir": "/var/folders/t7/bd6ryhns66d0tc2yx2m6w2kr0000gn/T/unshit-recall-zod-bTbY5e/zod",
+          "workDir": "/var/folders/t7/bd6ryhns66d0tc2yx2m6w2kr0000gn/T/unshit-recall-zod-CkRJfD/zod",
           "fileCount": 249,
           "starConsumedCount": 60,
           "beforeCount": 1477,
           "afterCount": 1712,
           "newFindingCount": 245,
-          "injectedCount": 123,
-          "injectorExcluded": [
+          "injectedCount": 125,
+          "tokenizerBlind": [
             {
               "file": "packages/zod/src/v4/mini/schemas.ts",
               "marker": "__unshitRecallDup_16",
               "kind": "duplicate-block",
-              "reason": "injected text not present in the detector token stream"
+              "note": "scored normally; clone tokenizer stops before this line (template literal type)"
             },
             {
               "file": "packages/zod/src/v4/classic/schemas.ts",
               "marker": "__unshitRecallDup_19",
               "kind": "duplicate-block",
-              "reason": "injected text not present in the detector token stream"
+              "note": "scored normally; clone tokenizer stops before this line (template literal type)"
             }
           ],
           "rules": [
             {
               "ruleId": "code/duplicate-block",
-              "injected": 18,
+              "injected": 20,
               "found": 18,
-              "recall": 1,
+              "recall": 0.9,
               "wilson95": {
-                "low": 0.8241207763533425,
-                "high": 1,
-                "center": 1
+                "low": 0.6989663547715128,
+                "high": 0.9721335187862319,
+                "center": 0.9
               },
               "outOfScope": false,
-              "misses": []
+              "misses": [
+                {
+                  "file": "packages/zod/src/v4/mini/schemas.ts",
+                  "line": 2052,
+                  "marker": "__unshitRecallDup_16",
+                  "kind": "duplicate-block",
+                  "reason": "detector bug: clone tokenizer stops before this line (template literal type earlier in file)",
+                  "sourceFile": "scripts/triage-signal.ts"
+                },
+                {
+                  "file": "packages/zod/src/v4/classic/schemas.ts",
+                  "line": 2941,
+                  "marker": "__unshitRecallDup_19",
+                  "kind": "duplicate-block",
+                  "reason": "detector bug: clone tokenizer stops before this line (template literal type earlier in file)",
+                  "sourceFile": "packages/zod/src/v4/classic/checks.ts"
+                }
+              ]
             },
             {
               "ruleId": "deps/unused-dependency",
@@ -8113,6 +8260,15 @@
             },
             {
               "ruleId": "code/duplicate-block",
+              "file": "packages/zod/src/v4/mini/schemas.ts",
+              "sourceFile": "scripts/triage-signal.ts",
+              "line": 2052,
+              "sourceLine": 701,
+              "marker": "__unshitRecallDup_16",
+              "kind": "duplicate-block"
+            },
+            {
+              "ruleId": "code/duplicate-block",
               "file": "packages/bench/init.ts",
               "sourceFile": "packages/bench/memory/realworld.ts",
               "line": 90,
@@ -8127,6 +8283,15 @@
               "line": 21,
               "sourceLine": 149,
               "marker": "__unshitRecallDup_18",
+              "kind": "duplicate-block"
+            },
+            {
+              "ruleId": "code/duplicate-block",
+              "file": "packages/zod/src/v4/classic/schemas.ts",
+              "sourceFile": "packages/zod/src/v4/classic/checks.ts",
+              "line": 2941,
+              "sourceLine": 34,
+              "marker": "__unshitRecallDup_19",
               "kind": "duplicate-block"
             },
             {
@@ -8179,14 +8344,14 @@
         {
           "name": "execa",
           "path": "/Volumes/data/projects/unshit-bench/corpus/execa",
-          "workDir": "/var/folders/t7/bd6ryhns66d0tc2yx2m6w2kr0000gn/T/unshit-recall-execa-fr8N9X/execa",
+          "workDir": "/var/folders/t7/bd6ryhns66d0tc2yx2m6w2kr0000gn/T/unshit-recall-execa-oDirhg/execa",
           "fileCount": 240,
           "starConsumedCount": 128,
           "beforeCount": 35,
           "afterCount": 288,
           "newFindingCount": 254,
           "injectedCount": 125,
-          "injectorExcluded": [],
+          "tokenizerBlind": [],
           "rules": [
             {
               "ruleId": "code/duplicate-block",
@@ -9267,14 +9432,14 @@
         {
           "name": "fastify",
           "path": "/Volumes/data/projects/unshit-bench/corpus/fastify",
-          "workDir": "/var/folders/t7/bd6ryhns66d0tc2yx2m6w2kr0000gn/T/unshit-recall-fastify-eOunlu/fastify",
+          "workDir": "/var/folders/t7/bd6ryhns66d0tc2yx2m6w2kr0000gn/T/unshit-recall-fastify-Dl4Aji/fastify",
           "fileCount": 34,
           "starConsumedCount": 23,
           "beforeCount": 88,
           "afterCount": 288,
           "newFindingCount": 211,
           "injectedCount": 92,
-          "injectorExcluded": [],
+          "tokenizerBlind": [],
           "rules": [
             {
               "ruleId": "code/duplicate-block",
@@ -10138,15 +10303,15 @@
           {
             "name": "zod",
             "fileCount": 249,
-            "injected": 118,
+            "injected": 120,
             "found": 118,
-            "recall": 1,
+            "recall": 0.9833333333333333,
             "wilson95": {
-              "low": 0.9684716609775057,
-              "high": 1,
-              "center": 1
+              "low": 0.941264037027841,
+              "high": 0.9954174354340789,
+              "center": 0.9833333333333333
             },
-            "misses": 0,
+            "misses": 2,
             "outOfScope": {
               "injected": 5,
               "found": 0,
@@ -10205,15 +10370,15 @@
             }
           }
         ],
-        "injectorExcluded": 2,
+        "tokenizerBlind": 2,
         "pooled": {
-          "injected": 445,
+          "injected": 447,
           "found": 445,
-          "recall": 1,
+          "recall": 0.9955257270693513,
           "wilson95": {
-            "low": 0.9914413903947569,
-            "high": 0.9999999999999999,
-            "center": 1
+            "low": 0.9838349249428474,
+            "high": 0.9987721342189128,
+            "center": 0.9955257270693513
           }
         },
         "outOfScope": {
@@ -10230,9 +10395,28 @@
           {
             "ruleId": "code/duplicate-block",
             "outOfScope": false,
-            "injected": 74,
+            "injected": 76,
             "found": 74,
-            "misses": [],
+            "misses": [
+              {
+                "project": "zod",
+                "file": "packages/zod/src/v4/mini/schemas.ts",
+                "line": 2052,
+                "marker": "__unshitRecallDup_16",
+                "kind": "duplicate-block",
+                "reason": "detector bug: clone tokenizer stops before this line (template literal type earlier in file)",
+                "sourceFile": "scripts/triage-signal.ts"
+              },
+              {
+                "project": "zod",
+                "file": "packages/zod/src/v4/classic/schemas.ts",
+                "line": 2941,
+                "marker": "__unshitRecallDup_19",
+                "kind": "duplicate-block",
+                "reason": "detector bug: clone tokenizer stops before this line (template literal type earlier in file)",
+                "sourceFile": "packages/zod/src/v4/classic/checks.ts"
+              }
+            ],
             "projects": [
               {
                 "project": "hono",
@@ -10241,7 +10425,7 @@
               },
               {
                 "project": "zod",
-                "injected": 18,
+                "injected": 20,
                 "found": 18
               },
               {
@@ -10255,11 +10439,11 @@
                 "found": 16
               }
             ],
-            "recall": 1,
+            "recall": 0.9736842105263158,
             "wilson95": {
-              "low": 0.950650220603614,
-              "high": 1,
-              "center": 1
+              "low": 0.9090337890134194,
+              "high": 0.9927533409248718,
+              "center": 0.9736842105263158
             }
           },
           {
@@ -10641,15 +10825,15 @@
         {
           "name": "hono",
           "fileCount": 224,
-          "injected": 116,
-          "found": 116,
-          "recall": 1,
+          "injected": 120,
+          "found": 118,
+          "recall": 0.9833333333333333,
           "wilson95": {
-            "low": 0.9679454935003613,
-            "high": 1,
-            "center": 1
+            "low": 0.941264037027841,
+            "high": 0.9954174354340789,
+            "center": 0.9833333333333333
           },
-          "misses": 0,
+          "misses": 2,
           "outOfScope": {
             "injected": 5,
             "found": 0,
@@ -10664,15 +10848,15 @@
         {
           "name": "zod",
           "fileCount": 249,
-          "injected": 118,
-          "found": 118,
-          "recall": 1,
+          "injected": 120,
+          "found": 119,
+          "recall": 0.9916666666666667,
           "wilson95": {
-            "low": 0.9684716609775057,
-            "high": 1,
-            "center": 1
+            "low": 0.9543037087549505,
+            "high": 0.998527444266658,
+            "center": 0.9916666666666667
           },
-          "misses": 0,
+          "misses": 1,
           "outOfScope": {
             "injected": 5,
             "found": 0,
@@ -10687,11 +10871,11 @@
         {
           "name": "execa",
           "fileCount": 240,
-          "injected": 119,
-          "found": 119,
+          "injected": 120,
+          "found": 120,
           "recall": 1,
           "wilson95": {
-            "low": 0.9687283197580606,
+            "low": 0.9689808335812966,
             "high": 1,
             "center": 1
           },
@@ -10731,15 +10915,15 @@
           }
         }
       ],
-      "injectorExcluded": 7,
+      "tokenizerBlind": 7,
       "pooled": {
-        "injected": 440,
-        "found": 440,
-        "recall": 1,
+        "injected": 447,
+        "found": 444,
+        "recall": 0.9932885906040269,
         "wilson95": {
-          "low": 0.99134497522854,
-          "high": 1,
-          "center": 1
+          "low": 0.9804559663908022,
+          "high": 0.9977149435196632,
+          "center": 0.9932885906040269
         }
       },
       "outOfScope": {
@@ -10756,18 +10940,46 @@
         {
           "ruleId": "code/duplicate-block",
           "outOfScope": false,
-          "injected": 73,
+          "injected": 76,
           "found": 73,
-          "misses": [],
+          "misses": [
+            {
+              "project": "hono",
+              "file": "src/types.ts",
+              "line": 2783,
+              "marker": "__unshitRecallDup_10",
+              "kind": "duplicate-block",
+              "reason": "detector bug: clone tokenizer stops before this line (template literal type earlier in file)",
+              "sourceFile": "src/jsx/dom/components.ts"
+            },
+            {
+              "project": "hono",
+              "file": "src/client/types.ts",
+              "line": 394,
+              "marker": "__unshitRecallDup_14",
+              "kind": "duplicate-block",
+              "reason": "detector bug: clone tokenizer stops before this line (template literal type earlier in file)",
+              "sourceFile": "src/utils/stream.ts"
+            },
+            {
+              "project": "zod",
+              "file": "packages/zod/src/v4/mini/schemas.ts",
+              "line": 2053,
+              "marker": "__unshitRecallDup_8",
+              "kind": "duplicate-block",
+              "reason": "detector bug: clone tokenizer stops before this line (template literal type earlier in file)",
+              "sourceFile": "packages/zod/src/v4/core/memoizer.ts"
+            }
+          ],
           "projects": [
             {
               "project": "hono",
-              "injected": 18,
+              "injected": 20,
               "found": 18
             },
             {
               "project": "zod",
-              "injected": 19,
+              "injected": 20,
               "found": 19
             },
             {
@@ -10781,11 +10993,11 @@
               "found": 16
             }
           ],
-          "recall": 1,
+          "recall": 0.9605263157894737,
           "wilson95": {
-            "low": 0.9500079920442688,
-            "high": 0.9999999999999998,
-            "center": 1
+            "low": 0.8902521225345447,
+            "high": 0.9864853649054605,
+            "center": 0.9605263157894737
           }
         },
         {
@@ -10826,19 +11038,19 @@
         {
           "ruleId": "slop/magic-timer",
           "outOfScope": false,
-          "injected": 78,
-          "found": 78,
+          "injected": 80,
+          "found": 80,
           "misses": [],
           "projects": [
             {
               "project": "hono",
-              "injected": 19,
-              "found": 19
+              "injected": 20,
+              "found": 20
             },
             {
               "project": "zod",
-              "injected": 19,
-              "found": 19
+              "injected": 20,
+              "found": 20
             },
             {
               "project": "execa",
@@ -10853,22 +11065,22 @@
           ],
           "recall": 1,
           "wilson95": {
-            "low": 0.9530621902878059,
-            "high": 1,
+            "low": 0.9541818704644728,
+            "high": 0.9999999999999999,
             "center": 1
           }
         },
         {
           "ruleId": "ts/no-explicit-any",
           "outOfScope": false,
-          "injected": 58,
-          "found": 58,
+          "injected": 60,
+          "found": 60,
           "misses": [],
           "projects": [
             {
               "project": "hono",
-              "injected": 19,
-              "found": 19
+              "injected": 20,
+              "found": 20
             },
             {
               "project": "zod",
@@ -10877,14 +11089,14 @@
             },
             {
               "project": "execa",
-              "injected": 19,
-              "found": 19
+              "injected": 20,
+              "found": 20
             }
           ],
           "recall": 1,
           "wilson95": {
-            "low": 0.9378821442127971,
-            "high": 1,
+            "low": 0.93982814785791,
+            "high": 0.9999999999999998,
             "center": 1
           }
         },
@@ -11187,15 +11399,15 @@
         {
           "name": "zod",
           "fileCount": 249,
-          "injected": 118,
+          "injected": 120,
           "found": 118,
-          "recall": 1,
+          "recall": 0.9833333333333333,
           "wilson95": {
-            "low": 0.9684716609775057,
-            "high": 1,
-            "center": 1
+            "low": 0.941264037027841,
+            "high": 0.9954174354340789,
+            "center": 0.9833333333333333
           },
-          "misses": 0,
+          "misses": 2,
           "outOfScope": {
             "injected": 5,
             "found": 0,
@@ -11254,15 +11466,15 @@
           }
         }
       ],
-      "injectorExcluded": 2,
+      "tokenizerBlind": 2,
       "pooled": {
-        "injected": 445,
+        "injected": 447,
         "found": 445,
-        "recall": 1,
+        "recall": 0.9955257270693513,
         "wilson95": {
-          "low": 0.9914413903947569,
-          "high": 0.9999999999999999,
-          "center": 1
+          "low": 0.9838349249428474,
+          "high": 0.9987721342189128,
+          "center": 0.9955257270693513
         }
       },
       "outOfScope": {
@@ -11279,9 +11491,28 @@
         {
           "ruleId": "code/duplicate-block",
           "outOfScope": false,
-          "injected": 74,
+          "injected": 76,
           "found": 74,
-          "misses": [],
+          "misses": [
+            {
+              "project": "zod",
+              "file": "packages/zod/src/v4/mini/schemas.ts",
+              "line": 2052,
+              "marker": "__unshitRecallDup_16",
+              "kind": "duplicate-block",
+              "reason": "detector bug: clone tokenizer stops before this line (template literal type earlier in file)",
+              "sourceFile": "scripts/triage-signal.ts"
+            },
+            {
+              "project": "zod",
+              "file": "packages/zod/src/v4/classic/schemas.ts",
+              "line": 2941,
+              "marker": "__unshitRecallDup_19",
+              "kind": "duplicate-block",
+              "reason": "detector bug: clone tokenizer stops before this line (template literal type earlier in file)",
+              "sourceFile": "packages/zod/src/v4/classic/checks.ts"
+            }
+          ],
           "projects": [
             {
               "project": "hono",
@@ -11290,7 +11521,7 @@
             },
             {
               "project": "zod",
-              "injected": 18,
+              "injected": 20,
               "found": 18
             },
             {
@@ -11304,11 +11535,11 @@
               "found": 16
             }
           ],
-          "recall": 1,
+          "recall": 0.9736842105263158,
           "wilson95": {
-            "low": 0.950650220603614,
-            "high": 1,
-            "center": 1
+            "low": 0.9090337890134194,
+            "high": 0.9927533409248718,
+            "center": 0.9736842105263158
           }
         },
         {
@@ -11684,5 +11915,7 @@
     "target": 0.9,
     "met": true
   },
-  "detectorBugs": []
+  "detectorBugs": [
+    "Clone tokenizer (`src/detectors/clones-tokenize.ts`) truncates files that contain a template literal type. `TemplateLiteralType` nodes are not in the skip ranges, so the raw `ts.createScanner` mis-scans the `}` that closes `${...}` and swallows the rest of the file. Reproducer: hono `src/jsx/intrinsic-elements.ts` (928 lines) emits no tokens after line 705 (`image/${string}`); hono `src/types.ts` (2783 lines) stops at line 2733 (`${infer R}?`). Effect: `code/duplicate-block` cannot see clones below that line. Other rules are unaffected (an appended `any` and `setTimeout` at lines 926/927 are both reported). Not fixed in this round."
+  ]
 }

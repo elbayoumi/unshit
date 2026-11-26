@@ -59,6 +59,7 @@ interface Summary {
 
 interface Lib {
   mulberry32(seed: number): () => number;
+  findingMatchesInjection(finding: Record<string, unknown>, inj: Injection): boolean;
   listSourceFiles(root: string): string[];
   injectUnusedExports(
     work: string,
@@ -169,7 +170,7 @@ test('entry-point injections are labelled out of scope and land only in STAR fil
   });
 });
 
-test('un-tokenized injections are identified as injector artifacts', async () => {
+test('injections outside the clone-token stream are identified for annotation', async () => {
   const { injectUnusedExports, mulberry32 } = await load<Lib>('../../benchmark/recall/lib.mjs');
   const { nonTokenizedInjections } = await load<Entries>('../../benchmark/recall/entries.mjs');
   await withTempDir(async (dir) => {
@@ -240,4 +241,21 @@ test('multi-project aggregation pools counts instead of averaging intervals', as
   assert.equal(summary.met, false);
   assert.deepEqual(summary.projects.map((p) => p.recall), [0.9, 0.8]);
   assert.deepEqual([summary.pooled.injected, summary.pooled.found], [20, 17]);
+});
+
+test('duplicate-block hits require the injected copy to be one side of the clone pair', async () => {
+  const { findingMatchesInjection } = await load<Lib>('../../benchmark/recall/lib.mjs');
+  const inj: Injection = {
+    ruleId: 'code/duplicate-block',
+    file: 'src/b.ts',
+    sourceFile: 'src/a.ts',
+    line: 400,
+    sourceLine: 50,
+    marker: '__unshitRecallDup_0',
+    kind: 'duplicate-block',
+  };
+  const preExisting = { ruleId: 'code/duplicate-block', file: 'src/b.ts', evidence: 'src/b.ts:10-30 <-> src/a.ts:50-70' };
+  assert.equal(findingMatchesInjection(preExisting, inj), false);
+  const injected = { ruleId: 'code/duplicate-block', file: 'src/b.ts', evidence: 'src/b.ts:401-420 <-> src/c.ts:9-28' };
+  assert.equal(findingMatchesInjection(injected, inj), true);
 });

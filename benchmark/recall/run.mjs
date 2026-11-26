@@ -191,10 +191,13 @@ for (const name of projects) {
     });
     const entryRand = mulberry32((seed ^ 0x9e3779b9) >>> 0);
     injections.push(...injectEntryPointExports(work, entryFiles, Math.min(ENTRY_INJECTIONS, entryFiles.length), entryRand));
-    const artifacts = await nonTokenizedInjections(work, injections, REPO_ROOT);
-    const dropped = new Set(artifacts);
-    const evaluatedInjections = injections.filter((i) => !dropped.has(i));
-    console.error(`injected: ${injections.length}; dropped injector artifacts: ${artifacts.length}`);
+    // Injections the clone tokenizer cannot see are NOT dropped: the injected
+    // text is valid TS, so a miss there is a detector bug (the tokenizer stops
+    // at template literal types). They are scored as ordinary injections and
+    // only annotated, so recall stays honest.
+    const untokenized = await nonTokenizedInjections(work, injections, REPO_ROOT);
+    const evaluatedInjections = injections;
+    console.error(`injected: ${injections.length}; outside clone-tokenizer stream: ${untokenized.length}`);
 
     const after = scanJson(BIN, work, REPO_ROOT);
     const newFindings = diffNewFindings(before, after);
@@ -205,7 +208,9 @@ for (const name of projects) {
     for (const row of rules) {
       for (const m of row.misses) {
         const inj = byMarker.get(`${m.injection.file}\u0000${m.injection.marker}`);
-        m.reason = reasonForOutOfScopeMiss(inj ?? m.injection);
+        m.reason = untokenized.includes(inj)
+          ? 'detector bug: clone tokenizer stops before this line (template literal type earlier in file)'
+          : reasonForOutOfScopeMiss(inj ?? m.injection);
       }
     }
 
@@ -219,11 +224,11 @@ for (const name of projects) {
       afterCount: after.length,
       newFindingCount: newFindings.length,
       injectedCount: evaluatedInjections.length,
-      injectorExcluded: artifacts.map((i) => ({
+      tokenizerBlind: untokenized.map((i) => ({
         file: i.file,
         marker: i.marker,
         kind: i.kind,
-        reason: 'injected text not present in the detector token stream',
+        note: 'scored normally; clone tokenizer stops before this line (template literal type)',
       })),
       rules: serializeRules(rules),
       injections: evaluatedInjections.map((i) => ({ ...i })),
@@ -286,7 +291,9 @@ const report = {
     target: TARGET,
     met: runs[String(HOLDOUT_SEED)]?.summary?.met ?? currentSummary.met,
   },
-  detectorBugs: [],
+  detectorBugs: [
+    'Clone tokenizer (`src/detectors/clones-tokenize.ts`) truncates files that contain a template literal type. `TemplateLiteralType` nodes are not in the skip ranges, so the raw `ts.createScanner` mis-scans the `}` that closes `${...}` and swallows the rest of the file. Reproducer: hono `src/jsx/intrinsic-elements.ts` (928 lines) emits no tokens after line 705 (`image/${string}`); hono `src/types.ts` (2783 lines) stops at line 2733 (`${infer R}?`). Effect: `code/duplicate-block` cannot see clones below that line. Other rules are unaffected (an appended `any` and `setTimeout` at lines 926/927 are both reported). Not fixed in this round.',
+  ],
 };
 
 mkdirSync(dirname(outJson), { recursive: true });

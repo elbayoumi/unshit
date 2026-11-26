@@ -1,9 +1,7 @@
-## [Unreleased]
-
 ### Changed
-- Recall benchmark now runs on four corpora (hono, zod, execa, fastify) with a `--projects` option, dev/holdout seeds, and per-project plus pooled Wilson 95% intervals. Results and the regenerated research note are committed alongside the runs.
-- Recall injector now skips entry-point/public-API files for `ts/unused-export`, using the same compiled dead-export analysis as the CLI, and reports those injections in a separate documented out-of-scope row instead of hiding them in the recall denominator.
-- Recall injector now restricts injections to files unshit actually scans and to files the compiled clone tokenizer accepts, and drops injections whose text is not present in the token stream as documented injector artifacts.
+- Recall benchmark now runs on four corpora (hono, zod, execa, fastify) with a `--projects` option, dev/holdout seeds, and per-project plus pooled Wilson 95% intervals.
+- Recall injector skips entry-point/public-API files for `ts/unused-export`, using the CLI's compiled dead-export analysis, and reports those injections in a separate out-of-scope row.
+- Recall injector restricts injections to files unshit scans and, for duplicate blocks, to files the clone tokenizer accepts. Injections outside the clone-token stream are still scored and only annotated.
 
-### Added
-- New recall tests for entry-point skip logic, out-of-scope reporting, artifact detection and multi-project aggregation.
+### Fixed
+- Recall `code/duplicate-block` matching required only that the evidence name the finding's own file, so any pre-existing clone counted as a hit. A hit now needs the injected copy to be one side of the clone pair.

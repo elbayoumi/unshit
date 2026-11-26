@@ -74,11 +74,11 @@ export function summarizeRun(projectRuns, seed, target = 0.9) {
   });
   const pooled = countsFromRules(allRules, false);
   const outOfScope = countsFromRules(allRules, true);
-  const injectorExcluded = projectRuns.reduce((sum, r) => sum + (r.injectorExcluded?.length ?? 0), 0);
+  const tokenizerBlind = projectRuns.reduce((sum, r) => sum + (r.tokenizerBlind?.length ?? 0), 0);
   return {
     seed,
     projects,
-    injectorExcluded,
+    tokenizerBlind,
     pooled,
     outOfScope,
     rules: poolRules(projectRuns),

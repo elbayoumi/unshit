@@ -56,7 +56,7 @@ function seedSection(lines, label, summary, run) {
   const o = summary.outOfScope;
   lines.push(`Out of scope (entry-point injections): ${o.found}/${o.injected} found (detector correctly ignores these by design).`);
   lines.push(`Charter target \`>= ${pct(summary.target)}\` on ${label}: **${summary.met ? 'MET' : 'NOT MET'}**.`);
-  lines.push(`Injector artifacts excluded from the denominator: ${summary.injectorExcluded}.`);
+  lines.push(`Injections outside the clone-tokenizer stream (scored, not dropped): ${summary.tokenizerBlind}.`);
   lines.push('');
   lines.push('Pooled by rule:');
   lines.push('');
@@ -94,7 +94,7 @@ function artifactRows(runs) {
   const out = [];
   for (const [seed, run] of Object.entries(runs)) {
     for (const project of run.projects) {
-      for (const item of project.injectorExcluded ?? []) {
+      for (const item of project.tokenizerBlind ?? []) {
         out.push({ seed, project: project.name, ...item });
       }
     }
@@ -117,7 +117,7 @@ export function renderReport(report) {
   lines.push('- Recall = found / injected. Per-project, per-rule and pooled Wilson 95% intervals are computed from the summed counts (never by averaging intervals).');
   lines.push('- `ts/unused-export` injections skip every file unshit marks STAR-consumed. The skip set comes from the built dist modules used by the CLI (`loadConfig` + `runScan` -> `DetectorContext` -> `analyze().consumed`), not from a re-implemented heuristic.');
   lines.push(`- A separate out-of-scope row (\`${ENTRY_POINT_ROW}\`) injects a small number of unused exports deliberately into STAR-consumed files. It is reported but excluded from the in-scope recall denominator, so the scope limit stays visible.`);
-  lines.push('- Injections are restricted to files unshit actually scans, and duplicate blocks only into files the compiled clone tokenizer accepts. Injections whose text is absent from the token stream (e.g. appended inside an unterminated template/comment) are dropped as injector artifacts and listed under "Injector artifacts excluded"; they are not counted as detector misses.');
+  lines.push('- Injections are restricted to files unshit actually scans, and duplicate blocks only into files the compiled clone tokenizer accepts. Injections whose line is absent from the clone-tokenizer token stream are still scored (never dropped) and listed under "Injections outside the clone-tokenizer stream".');
   lines.push('- No detectors were tuned to this benchmark. Misses are reported as measured.');
   lines.push('');
   lines.push('## Results');
@@ -147,13 +147,13 @@ export function renderReport(report) {
     lines.push(`| ${r.seed} | \`${r.project}\` | ${r.injected} | ${r.found} | Entry-point/public-API file; unshit intentionally does not report unused exports here |`);
   }
   lines.push('');
-  lines.push('## Injector artifacts excluded');
+  lines.push('## Injections outside the clone-tokenizer stream');
   lines.push('');
   const artifacts = artifactRows(runs);
   if (artifacts.length === 0) {
     lines.push('None.');
   } else {
-    lines.push('These injections were dropped before evaluation because the injected text was not present in the detector token stream (typically an unterminated template/comment at EOF). They are injector artifacts, not misses.');
+    lines.push('These injections are scored like any other. Their line is missing from the clone tokenizer output because the tokenizer stops at a template literal type earlier in the file (see Detector bugs found). Non-clone rules still see them.');
     lines.push('');
     lines.push('| Seed | Project | File | Kind | Marker |');
     lines.push('|---|---|---|---|---|');
@@ -169,7 +169,7 @@ export function renderReport(report) {
       lines.push(`- ${bug}`);
     }
   } else {
-    lines.push('None found in this round. All in-scope misses (if any) were reproduced as injector/scope artifacts, not as detector defects.');
+    lines.push('None found in this round.');
   }
   lines.push('');
   lines.push('## Analysis');
@@ -179,7 +179,7 @@ export function renderReport(report) {
   lines.push(`- Dev pooled recall: ${dev ? `${dev.pooled.found}/${dev.pooled.injected} (${pct(dev.pooled.recall)}), Wilson 95% ${fmtWilson(dev.pooled.wilson95)}` : 'not run'}.`);
   lines.push(`- Holdout pooled recall: ${holdout ? `${holdout.pooled.found}/${holdout.pooled.injected} (${pct(holdout.pooled.recall)}), Wilson 95% ${fmtWilson(holdout.pooled.wilson95)}` : 'not run'}. Charter target is >= ${pct(holdout?.target ?? 0.9)}.`);
   lines.push('- The earlier single-project round measured 111/120 (92.5%) on hono, but 9 of those misses were unused exports injected into entry-point files. That was an injector flaw: the detector deliberately treats STAR-consumed files as public API. Those injections are now excluded from in-scope recall and reported separately.');
-  lines.push('- The multi-corpus run also exposed injector-only artifacts: files excluded by unshit config, clone-detector-skipped files, and appended code that is invisible to the token stream. They are dropped before evaluation and listed above; no detector code was changed in this round.');
+  lines.push('- Injections are restricted to files unshit scans and, for duplicate blocks, to files the clone tokenizer accepts. Injections the tokenizer cannot see are kept in the denominator, so clone-tokenizer truncation shows up as duplicate-block misses rather than being hidden.');
   lines.push('- Per-rule Wilson intervals (roughly 70–80 trials per rule) are wide; the pooled interval is narrower but still conditional on these four corpora, these seeds, and these simple injection shapes. These numbers are a smoke test of the mutation pipeline, not a precise estimate of real-world prevalence.');
   lines.push('- Precision, real-world defect prevalence, and the `ts/unused-type-export` rule are outside this benchmark.');
   lines.push('');

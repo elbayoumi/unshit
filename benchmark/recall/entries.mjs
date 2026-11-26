@@ -63,9 +63,10 @@ export async function injectionScope(workDir, repoRoot = DEFAULT_REPO_ROOT) {
 }
 
 /**
- * Appending code to a file whose tail is inside a template/comment can leave
- * the injected text outside the token stream. Those are injector artifacts,
- * not detector misses, so they are dropped from evaluation.
+ * Injections whose line is absent from the clone tokenizer's token stream.
+ * Diagnostic only: run.mjs still scores them. In round 12 every such case was
+ * a valid TS file that the tokenizer truncated at a template literal type
+ * (a detector bug), so dropping them would have hidden real misses.
  */
 export async function nonTokenizedInjections(workDir, injections, repoRoot = DEFAULT_REPO_ROOT) {
   const { tokenize } = await import(distUrl(repoRoot, 'detectors/clones-tokenize.js'));
