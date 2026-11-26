@@ -35,7 +35,24 @@ const CONFIG_KEY_ALIASES: Readonly<Record<string, readonly string[]>> = {
   'remark-cli': ['remarkConfig'],
 };
 
+/**
+ * Standard package.json fields. A dependency that happens to share one of
+ * these names (e.g. a package called `module` next to a `"module"` entry
+ * point field) is not configured by it.
+ */
+const STANDARD_PACKAGE_FIELDS: ReadonlySet<string> = new Set([
+  'name', 'version', 'description', 'keywords', 'homepage', 'bugs', 'license',
+  'author', 'contributors', 'funding', 'files', 'main', 'module', 'browser',
+  'types', 'typings', 'type', 'exports', 'imports', 'bin', 'man', 'directories',
+  'repository', 'scripts', 'config', 'dependencies', 'devDependencies',
+  'peerDependencies', 'peerDependenciesMeta', 'optionalDependencies',
+  'bundleDependencies', 'bundledDependencies', 'overrides', 'resolutions',
+  'engines', 'os', 'cpu', 'private', 'publishConfig', 'workspaces',
+  'packageManager', 'sideEffects',
+]);
+
 function hasTopLevelKey(pkg: Record<string, unknown>, key: string): boolean {
+  if (STANDARD_PACKAGE_FIELDS.has(key)) return false;
   return Object.prototype.hasOwnProperty.call(pkg, key);
 }
 

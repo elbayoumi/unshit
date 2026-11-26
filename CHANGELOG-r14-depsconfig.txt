@@ -1,6 +1,3 @@
-## [Unreleased]
-
 ### Fixed
 
-- `deps/unused-dependency` no longer flags a dependency that is configured by a matching top-level key of the `package.json` that declares it: an exact package-name key counts, and for known tools the documented config key counts (`eslintConfig` for `eslint`, `prettier`, `jest`, `babel` for `@babel/core`, `stylelint`, `commitlint`, `lint-staged`, `nyc`, `ava`, `c8`, `xo`, `browserslist`, `remarkConfig` for `remark-cli`); in a monorepo a matching key in the root `package.json` counts, keys in unrelated workspace packages do not; matching is exact with no substring matching, and genuinely unused dependencies are still flagged.
-- Corpus check (5 public corpora, temp copies, `--no-cache`, before vs after): `deps/unused-dependency` findings drop by exactly one (`lint-staged`, configured by a same-name top-level key); no findings are added on any corpus.
+- `deps/unused-dependency` no longer flags a dependency that is configured by a matching top-level key of the `package.json` that declares it (or of the root `package.json` in a monorepo): an exact package-name key counts, and for known tools the documented key counts (`eslintConfig` for `eslint`, `babel` for `@babel/core`, `remarkConfig` for `remark-cli`, plus same-name keys such as `prettier`, `jest`, `lint-staged`, `nyc`, `ava`, `c8`, `xo`, `browserslist`). Standard fields such as `module`, `main` or `types` never count as configuration.

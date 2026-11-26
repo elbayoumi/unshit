@@ -282,3 +282,16 @@ test('monorepo: root key matches exactly too, no substring matching', async () =
     [{ file: 'packages/foo/package.json', evidence: 'lint-staged' }],
   );
 });
+
+test('a dependency named like a standard package.json field is still flagged', async () => {
+  const hits = await unusedDependencyHits({
+    'package.json': JSON.stringify({
+      name: 'demo',
+      module: 'dist/index.mjs',
+      dependencies: { module: '1.0.0' },
+    }, null, 2),
+    'src/index.ts': 'export const x = 1;\n',
+  });
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0]?.file, 'package.json');
+});
