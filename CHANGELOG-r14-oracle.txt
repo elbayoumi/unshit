@@ -1,0 +1,7 @@
+## [Unreleased]
+
+### Added
+
+- Independent oracle audit for dead-code findings: scans the five public corpora and cross-checks `ts/unused-export`, `ts/unused-type-export`, `ts/unused-file` and `deps/unused-dependency` with a text-only resolver that shares no code with the scanner. Results are written to `benchmark/oracle/results.json` and `docs/research/oracle-audit.md`, including per-rule/per-corpus counts, Wilson bounds with unsure counted both ways, and file:line evidence for every contradiction.
+- Documented detector gaps found by the cross-check: `.mts`/`.cts` files are not walked, `package.json` config keys are ignored by the dependency rule, and `ts/unused-file` does not consider script/config path references.
+- `tests/oracle-r14.test.ts` covering the oracle's classification on temporary fixtures.
