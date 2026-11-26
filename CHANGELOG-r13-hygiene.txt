@@ -1,0 +1,6 @@
+### Added
+- `benchmark/hook-latency`: measures p50/p95 of `unshit hook --stdin`; findings in `docs/research/hook-latency.md`.
+### Changed
+- The hook is about 40% faster (p95 ~59 ms → ~36 ms on the reference machine): the complexity detector no longer loads `typescript` at import time.
+### Fixed
+- `benchmark/README.md` no longer names private projects.
