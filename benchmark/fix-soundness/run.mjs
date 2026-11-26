@@ -96,7 +96,6 @@ function diffFindings(before, after) {
   return fixed;
 }
 
-const parseSkips = (out) => [...out.matchAll(/^\s*SKIP \[([^\]]+)\] ([^:]+):(\d+) — (.*)$/gm)].map((m) => ({ ruleId: m[1], file: m[2], line: Number(m[3]), reason: m[4] }));
 function parseApplied(out) {
   const m = out.match(/(\d+) deterministic patches \((\d+) applied\)/);
   const d = out.match(/deletions: (\d+) \((\d+) deleted\)/);
@@ -218,8 +217,6 @@ async function analyzeProject(name, setupFn) {
     const cfg = await loadConfig(work);
     const scan1 = await runScanLib(work, cfg, [], { noCache: true });
     const fixResult = await runFixLib(scan1, { apply: true, ai: false });
-    const fix1 = { ok: true };
-    const fixOutput = '';
     const afterTsc = tscDiagnostics(work, tsconfigPath);
     let afterScan; try { afterScan = scanJson(work); } catch (e) { afterScan = { findings: [], error: String(e) }; }
     const changedFiles = new Set(sh('git', ['diff', '--name-only'], { cwd: work }).out.split('\n').map((s) => s.trim()).filter(Boolean));
@@ -237,7 +234,7 @@ async function analyzeProject(name, setupFn) {
       typecheck: { before: beforeTsc.ok ? { count: beforeTsc.count, files: beforeTsc.fileNames } : { error: beforeTsc.reason }, after: afterTsc.ok ? { count: afterTsc.count, files: afterTsc.fileNames } : { error: afterTsc.reason }, newErrors: newTscErrors.length, unattributedNewErrors: unattributed.slice(0, 20) },
       fix: { exitCode: 0, applied: { patches: fixResult.deterministicPatches.length, applied: fixResult.appliedCount, deletions: fixResult.deletions.length, deleted: fixResult.deletedCount, passes: fixResult.passes }, skips: (fixResult.skipped || []).length, passes: fixResult.passes, output: '' },
       idempotency, rescan: { beforeFindings: (beforeScan.findings || []).length, afterFindings: (afterScan.findings || []).length, fixedFindings: fixedFindings.length, fixedStillPresent: stillPresent.length, fixedStillPresentSample: stillPresent.slice(0, 10).map((f) => ({ ruleId: f.ruleId, file: f.file, line: f.span?.line, message: f.message })) },
-      perRule: buildPerRule(groupByRule(fixedFindings), groupByRule(parseSkips(fixOutput)), newErrorsByRule),
+      perRule: buildPerRule(groupByRule(fixedFindings), groupByRule(fixResult.skipped || []), newErrorsByRule),
       remainingFixable: remainingFixableFindings.length,
       remainingFixableSamples: remainingFixableFindings.slice(0, 10).map((f) => ({ ruleId: f.ruleId, file: f.file, line: f.span?.line, message: f.message })),
       syntax,

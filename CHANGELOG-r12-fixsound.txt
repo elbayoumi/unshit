@@ -1,8 +1,5 @@
-## [Unreleased]
+### Added
+- `unshit fix` reports how many passes `--apply` took to reach a fixed point (`passes: N` in the summary line, `passes` in `FixSummary`).
 
 ### Changed
-- `unshit fix` now reports the number of passes used to reach a fixed point (`passes: N` in CLI output and `passes` in `FixSummary`).
-- `benchmark/fix-soundness/run.mjs` extended with idempotence verification, post-fix remaining-fixable-finding counts, syntax checks on changed files, and a 1000-file scale project run.
-
-### Fixed
-- (none; all fix-soundness checks already passed: 0 new tsc errors, idempotent, valid syntax)
+- `benchmark/fix-soundness/run.mjs` now checks idempotence, remaining fixable findings, the syntax of changed files, and a 1000-file generated project; per-rule skips come from the fix result.
