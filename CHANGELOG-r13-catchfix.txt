@@ -1,0 +1,11 @@
+### Added
+
+- Deterministic fix for `slop/redundant-catch`: a `try`/`catch` that only rethrows its caught error is unwrapped into the try block's statements, using TypeScript AST positions only. Comments inside the try block are preserved and indentation is dedented by one level.
+
+### Changed
+
+- A try block that declares block-scoped bindings (`let`, `const`, `class`, `function`, `enum`, `interface`, `type`) is replaced with a bare block instead of unwrapped, so the bindings cannot collide with or leak into the enclosing scope.
+
+### Fixed
+
+- `fix` now uses the AST-based redundant-catch planner instead of the detector's text-span replacement. Unsupported shapes are skipped with explicit reasons (finally block, missing or destructured catch parameter, logged or wrapped errors, comments that would be lost, nested rethrows in the same pass), and the fix is idempotent under the fixed-point loop.
