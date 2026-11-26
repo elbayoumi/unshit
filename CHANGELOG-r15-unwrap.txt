@@ -1,0 +1,5 @@
+## [Unreleased]
+
+### Fixed
+
+- `rust/no-unwrap` now reports `.unwrap()` calls whose dot, method name, or parentheses are separated by whitespace (for example `. unwrap()`, `.unwrap ()`, `.unwrap( )`), while still ignoring `unwrap_or*`, `unwrap_err`, `unwrapped`, allowed lock/regex receivers, and `#[cfg(test)]` code. Each occurrence is reported once at the line and column of its dot.
