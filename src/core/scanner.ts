@@ -46,6 +46,104 @@ export interface ScanOptions {
   deep?: boolean;
 }
 
+function splitDetectors(detectors: Detector[]): { cacheable: Detector[]; crossFile: Detector[] } {
+  const cacheable: Detector[] = [];
+  const crossFile: Detector[] = [];
+  for (const detector of detectors) {
+    (isCacheableDetector(detector) ? cacheable : crossFile).push(detector);
+  }
+  return { cacheable, crossFile };
+}
+
+function runPerFileDetectors(
+  files: FileEntry[],
+  manifests: string[] | undefined,
+  rootDir: string,
+  config: UnshitConfig,
+  cacheable: Detector[],
+  cache: FindingCache,
+): { raw: Finding[]; fileHashes: string[] } {
+  const raw: Finding[] = [];
+  const fileHashes: string[] = [];
+  for (const file of files) {
+    const contentHash = hashContent(file.content);
+    fileHashes.push(file.relPath + '\0' + contentHash);
+    const cached = cache.get(contentHash, file.relPath);
+    if (cached) {
+      raw.push(...cached);
+      continue;
+    }
+    if (cacheable.length === 0) {
+      cache.set(contentHash, []);
+      continue;
+    }
+    const ctx: DetectorContext = { rootDir, config, files: [file], manifests };
+    const fileFindings: Finding[] = [];
+    for (const detector of cacheable) fileFindings.push(...detector.detect(ctx));
+    cache.set(contentHash, fileFindings);
+    raw.push(...fileFindings);
+  }
+  return { raw, fileHashes };
+}
+
+async function runCrossFileDetectors(
+  raw: Finding[],
+  files: FileEntry[],
+  manifests: string[] | undefined,
+  rootDir: string,
+  config: UnshitConfig,
+  crossFile: Detector[],
+  fileHashes: string[],
+  cache: FindingCache,
+  options: ScanOptions,
+): Promise<void> {
+  let syntacticUnused: Detector[] = [];
+  let crossFileRun = crossFile;
+  if (options.deep) {
+    syntacticUnused = crossFile.filter((d) => DEEP_UNUSED_RULES.has(d.id));
+    crossFileRun = crossFile.filter((d) => !DEEP_UNUSED_RULES.has(d.id));
+  }
+
+  const crossFileFingerprint = hashContent(fileHashes.join('\n') + '\n--\n' + (manifests ?? []).join('\n'));
+  const cachedCrossFile = !options.deep ? cache.getCrossFile(crossFileFingerprint) : undefined;
+  if (cachedCrossFile) {
+    raw.push(...cachedCrossFile);
+    return;
+  }
+  if (crossFileRun.length === 0 && !options.deep) return;
+
+  const crossFileFindings: Finding[] = [];
+  if (crossFileRun.length > 0) {
+    const ctx: DetectorContext = { rootDir, config, files, manifests };
+    for (const detector of crossFileRun) crossFileFindings.push(...detector.detect(ctx));
+  }
+  if (options.deep) {
+    await applyDeepUnusedExports(crossFileFindings, syntacticUnused, rootDir, config, files, manifests);
+  }
+  raw.push(...crossFileFindings);
+  if (!options.deep) cache.setCrossFile(crossFileFingerprint, crossFileFindings);
+}
+
+function dedupeAndSort(raw: Finding[], fileMap: Map<string, FileEntry>): Finding[] {
+  const seen = new Set<string>();
+  const findings: Finding[] = [];
+  for (const f of raw) {
+    const file = fileMap.get(f.file);
+    if (file && isWaived(file.lines, f)) continue;
+    const key = `${f.ruleId}|${f.file}|${f.span.line}|${f.span.column}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    findings.push(f);
+  }
+  findings.sort((a, b) =>
+    a.file.localeCompare(b.file)
+    || a.span.line - b.span.line
+    || a.span.column - b.span.column
+    || a.ruleId.localeCompare(b.ruleId),
+  );
+  return findings;
+}
+
 /**
  * Runs all enabled detectors read-only and returns deterministically sorted findings.
  */
@@ -59,71 +157,13 @@ export async function runScan(
   const disabled = new Set(config.disabledRules);
   const detectors = [...BUILTIN_DETECTORS, ...extraDetectors].filter((d) => !disabled.has(d.id));
   const fileMap = new Map(files.map((f) => [f.relPath, f]));
-
-  const cacheable: Detector[] = [];
-  const crossFile: Detector[] = [];
-  for (const detector of detectors) {
-    (isCacheableDetector(detector) ? cacheable : crossFile).push(detector);
-  }
+  const { cacheable, crossFile } = splitDetectors(detectors);
 
   const cache = new FindingCache(rootDir, config, { noCache: options.noCache });
-  const raw: Finding[] = [];
+  const { raw, fileHashes } = runPerFileDetectors(files, manifests, rootDir, config, cacheable, cache);
+  await runCrossFileDetectors(raw, files, manifests, rootDir, config, crossFile, fileHashes, cache, options);
+  cache.flush();
 
-  for (const file of files) {
-    const contentHash = hashContent(file.content);
-    const cached = cache.get(contentHash, file.relPath);
-    if (cached) {
-      raw.push(...cached);
-      continue;
-    }
-    if (cacheable.length === 0) {
-      cache.set(contentHash, []);
-      continue;
-    }
-    const ctx: DetectorContext = { rootDir, config, files: [file], manifests };
-    const fileFindings: Finding[] = [];
-    for (const detector of cacheable) {
-      fileFindings.push(...detector.detect(ctx));
-    }
-    cache.set(contentHash, fileFindings);
-    raw.push(...fileFindings);
-  }
-
-  let syntacticUnused: Detector[] = [];
-  let crossFileRun = crossFile;
-  if (options.deep) {
-    syntacticUnused = crossFile.filter((d) => DEEP_UNUSED_RULES.has(d.id));
-    crossFileRun = crossFile.filter((d) => !DEEP_UNUSED_RULES.has(d.id));
-  }
-
-  if (crossFileRun.length > 0) {
-    const ctx: DetectorContext = { rootDir, config, files, manifests };
-    for (const detector of crossFileRun) {
-      raw.push(...detector.detect(ctx));
-    }
-  }
-
-  if (options.deep) {
-    await applyDeepUnusedExports(raw, syntacticUnused, rootDir, config, files, manifests);
-  }
-
-  const seen = new Set<string>();
-  const findings: Finding[] = [];
-  for (const f of raw) {
-    const file = fileMap.get(f.file);
-    if (file && isWaived(file.lines, f)) continue;
-    const key = `${f.ruleId}|${f.file}|${f.span.line}|${f.span.column}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    findings.push(f);
-  }
-
-  findings.sort((a, b) =>
-    a.file.localeCompare(b.file)
-    || a.span.line - b.span.line
-    || a.span.column - b.span.column
-    || a.ruleId.localeCompare(b.ruleId),
-  );
-
+  const findings = dedupeAndSort(raw, fileMap);
   return { rootDir, config, files, manifests, findings, detectors };
 }
