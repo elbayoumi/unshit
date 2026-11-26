@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-26T19:42:43.718Z",
+  "generatedAt": "2026-11-26T19:54:34.323Z",
   "node": "v26.7.0",
   "platform": "darwin",
   "arch": "arm64",
@@ -55,8 +55,8 @@
     },
     {
       "target": "unshit-self",
-      "beforeCount": 5,
-      "afterCount": 5,
+      "beforeCount": 10,
+      "afterCount": 10,
       "equal": true,
       "missing": [],
       "extra": []
@@ -207,11 +207,11 @@
       "target": "unshit-self",
       "edits": [
         {
-          "file": "benchmark/frozen/hard-negatives/types-usage/src/index.ts",
+          "file": "benchmark/frozen/hard-negatives/type-used-import/src/types.ts",
           "kind": "append-comment-marker"
         },
         {
-          "file": "src/detectors/dead-exports/index.ts",
+          "file": "src/detectors/dead-exports/utils.ts",
           "kind": "append-comment-marker"
         },
         {
@@ -220,7 +220,7 @@
         }
       ],
       "changedFileCount": 3,
-      "fullScanFindingCount": 5,
+      "fullScanFindingCount": 10,
       "changedFindingCount": 0,
       "blockingChangedFindingCount": 0,
       "guardReportedCount": 0,

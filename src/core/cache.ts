@@ -22,18 +22,10 @@ interface CachedFinding {
   evidence: string;
 }
 
-interface CachedCrossFileFinding extends CachedFinding {
-  file: string;
-}
-
 interface CacheIndex {
   v: string;
   c: string;
   entries: Record<string, CachedFinding[]>;
-  crossFile?: {
-    fingerprint: string;
-    findings: CachedCrossFileFinding[];
-  };
 }
 
 const CROSS_FILE_RULES = new Set(['code/duplicate-block', 'css/design-drift']);
@@ -91,8 +83,6 @@ export class FindingCache {
   private indexLoaded = false;
   private indexDirty = false;
   private index: Map<string, CachedFinding[]> = new Map();
-  private crossFileFingerprint: string | undefined;
-  private crossFileFindings: CachedCrossFileFinding[] | undefined;
 
   constructor(rootDir: string, config: UnshitConfig, options?: { noCache?: boolean }) {
     this.dir = join(rootDir, '.unshit', 'cache');
@@ -114,10 +104,6 @@ export class FindingCache {
       }
       for (const [hash, findings] of Object.entries(parsed.entries)) {
         if (Array.isArray(findings)) this.index.set(hash, findings);
-      }
-      if (parsed.crossFile && typeof parsed.crossFile.fingerprint === 'string' && Array.isArray(parsed.crossFile.findings)) {
-        this.crossFileFingerprint = parsed.crossFile.fingerprint;
-        this.crossFileFindings = parsed.crossFile.findings;
       }
     } catch {
       /* best-effort; fall back to per-file cache entries */
@@ -179,9 +165,6 @@ export class FindingCache {
         c: this.cfgHash,
         entries: Object.fromEntries(this.index),
       };
-      if (this.crossFileFingerprint && this.crossFileFindings) {
-        payload.crossFile = { fingerprint: this.crossFileFingerprint, findings: this.crossFileFindings };
-      }
       const tmp = `${this.indexPath}.${process.pid}.tmp`;
       writeFileSync(tmp, JSON.stringify(payload));
       renameSync(tmp, this.indexPath);
@@ -189,20 +172,5 @@ export class FindingCache {
     } catch {
       /* cache is best-effort; never fail a scan */
     }
-  }
-
-  getCrossFile(fingerprint: string): Finding[] | undefined {
-    if (!this.enabled) return undefined;
-    this.loadIndex();
-    if (this.crossFileFingerprint !== fingerprint || !this.crossFileFindings) return undefined;
-    return this.crossFileFindings.map((f) => ({ ...f }));
-  }
-
-  setCrossFile(fingerprint: string, findings: Finding[]): void {
-    if (!this.enabled) return;
-    this.loadIndex();
-    this.crossFileFingerprint = fingerprint;
-    this.crossFileFindings = findings.map((f) => ({ ...toCachedFindings([f])[0]!, file: f.file }));
-    this.indexDirty = true;
   }
 }

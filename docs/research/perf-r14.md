@@ -16,14 +16,18 @@ Reduce warm `unshit guard <dir> --changed --base HEAD` latency on a 1000-file sy
 
 | Case | Min | Median | P95 | Max |
 |---|---:|---:|---:|---:|
-| Before (HEAD, after-edit) | 611.9 ms | 620.0 ms | 661.1 ms | 674.1 ms |
-| Before (HEAD, untouched) | 609.9 ms | 626.5 ms | 689.9 ms | 700.0 ms |
-| After (this change, after-edit) | 224.0 ms | 225.4 ms | 454.3 ms | 604.8 ms |
-| After (this change, untouched) | 224.4 ms | 227.3 ms | 233.2 ms | 234.0 ms |
+| Before per-file index (HEAD baseline, after-edit) | 611.9 ms | 620.0 ms | 661.1 ms | 674.1 ms |
+| Before per-file index (HEAD baseline, untouched) | 609.9 ms | 626.5 ms | 689.9 ms | 700.0 ms |
+| After this fix (after-edit) | 577.1 ms | 586.2 ms | 600.6 ms | 608.3 ms |
+| After this fix (untouched) | 577.9 ms | 583.1 ms | 605.2 ms | 615.0 ms |
 
 Target: median < 2000 ms, p95 < 2500 ms. **PASS**.
 
-The historical roadmap-gates measurement on a different machine recorded median 2777.5 ms / p95 6933.1 ms (2026-11-26, r13-roadmap worktree). On this machine the same baseline was already under target; this change still reduced warm guard latency by ~64% median / ~31% p95 in the after-edit batch and ~64% median / ~66% p95 in the untouched batch.
+The historical roadmap-gates measurement on a different machine recorded median 2777.5 ms / p95 6933.1 ms (2026-11-26, r13-roadmap worktree). On this machine the baseline was already under target; the per-file cache index gives a small warm-run improvement while keeping correctness.
+
+## Correctness bug fix
+
+An earlier iteration added a cross-file findings cache keyed by scanned file hashes and manifest paths. That cache was incorrect: cross-file detectors also read manifest contents, tsconfig files, CI workflows, config files, `.husky`, and plugin code, so edits to those inputs could return stale cross-file findings. The cross-file findings cache has been removed. Cross-file detectors run on every scan; the per-file `_index.json` cache remains.
 
 ## Profile summary (before change)
 
@@ -46,10 +50,8 @@ Clone detection and TypeScript parsing/walker I/O dominate. Clones and walker ar
 
 ## Changes
 
-- `src/core/cache.ts`: added a best-effort `_index.json` manifest for the per-file finding cache. Warm scans load one index file instead of reading one JSON file per content hash; per-hash files are still written for compatibility. Added `flush()`, `getCrossFile()`, and `setCrossFile()` for a cross-file finding cache.
-- `src/core/scanner.ts`: collect per-file content hashes during the per-file pass, compute a cross-file fingerprint over file hashes and manifests, and reuse cached cross-file detector findings when the fingerprint is unchanged. Cross-file cache is skipped in `--deep` mode because deep unused-export analysis replaces syntactic results. Cache is flushed after scan work.
-
-Safety properties: cross-file cache key includes every scanned file's relPath+content hash and manifests, so any file add/remove/content change invalidates it. Config/version are already part of the cache index validation.
+- `src/core/cache.ts`: keeps a best-effort `_index.json` manifest for the per-file finding cache. Warm scans load one index file instead of reading one JSON file per content hash; per-hash files are still written for compatibility. `flush()` persists the index. Corrupt, old-version, or other-config indexes are ignored.
+- `src/core/scanner.ts`: collects per-file findings through the per-file cache and always runs cross-file detectors on the full workspace. Cross-file findings are not cached because their inputs include manifest contents, tsconfig, CI/config files, hooks, and plugin detector code.
 
 ## Correctness proof
 
@@ -64,4 +66,4 @@ Output: `benchmark/changed-equivalence-results.json`. Result: `{"beforeAfterAllE
 
 - Clone detection (`src/detectors/clones.ts`, `src/detectors/clones-tokenize.ts`) is the top hotspot but forbidden in this track. A content-fingerprint cache or cheaper tokenization would need to live in those files.
 - Workspace walking and TS parsing (`src/walker.ts`) are forbidden in this track. An mtime/size fast path that avoids re-reading unchanged file contents would require walker changes or a parallel walker path.
-- Cross-file cache first run after an edit still pays full cross-file detector cost (visible as the after-edit max/p95 outlier). Incremental cross-file invalidation would be more complex and risk correctness.
+- A safe cross-file cache would need to key every input cross-file detectors read (manifest contents, tsconfig, CI/config files, hooks, plugin code). Until then, cross-file detectors run on every scan.

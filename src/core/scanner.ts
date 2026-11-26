@@ -62,12 +62,10 @@ function runPerFileDetectors(
   config: UnshitConfig,
   cacheable: Detector[],
   cache: FindingCache,
-): { raw: Finding[]; fileHashes: string[] } {
+): Finding[] {
   const raw: Finding[] = [];
-  const fileHashes: string[] = [];
   for (const file of files) {
     const contentHash = hashContent(file.content);
-    fileHashes.push(file.relPath + '\0' + contentHash);
     const cached = cache.get(contentHash, file.relPath);
     if (cached) {
       raw.push(...cached);
@@ -83,7 +81,7 @@ function runPerFileDetectors(
     cache.set(contentHash, fileFindings);
     raw.push(...fileFindings);
   }
-  return { raw, fileHashes };
+  return raw;
 }
 
 async function runCrossFileDetectors(
@@ -93,8 +91,6 @@ async function runCrossFileDetectors(
   rootDir: string,
   config: UnshitConfig,
   crossFile: Detector[],
-  fileHashes: string[],
-  cache: FindingCache,
   options: ScanOptions,
 ): Promise<void> {
   let syntacticUnused: Detector[] = [];
@@ -104,12 +100,6 @@ async function runCrossFileDetectors(
     crossFileRun = crossFile.filter((d) => !DEEP_UNUSED_RULES.has(d.id));
   }
 
-  const crossFileFingerprint = hashContent(fileHashes.join('\n') + '\n--\n' + (manifests ?? []).join('\n'));
-  const cachedCrossFile = !options.deep ? cache.getCrossFile(crossFileFingerprint) : undefined;
-  if (cachedCrossFile) {
-    raw.push(...cachedCrossFile);
-    return;
-  }
   if (crossFileRun.length === 0 && !options.deep) return;
 
   const crossFileFindings: Finding[] = [];
@@ -121,7 +111,6 @@ async function runCrossFileDetectors(
     await applyDeepUnusedExports(crossFileFindings, syntacticUnused, rootDir, config, files, manifests);
   }
   raw.push(...crossFileFindings);
-  if (!options.deep) cache.setCrossFile(crossFileFingerprint, crossFileFindings);
 }
 
 function dedupeAndSort(raw: Finding[], fileMap: Map<string, FileEntry>): Finding[] {
@@ -160,8 +149,8 @@ export async function runScan(
   const { cacheable, crossFile } = splitDetectors(detectors);
 
   const cache = new FindingCache(rootDir, config, { noCache: options.noCache });
-  const { raw, fileHashes } = runPerFileDetectors(files, manifests, rootDir, config, cacheable, cache);
-  await runCrossFileDetectors(raw, files, manifests, rootDir, config, crossFile, fileHashes, cache, options);
+  const raw = runPerFileDetectors(files, manifests, rootDir, config, cacheable, cache);
+  await runCrossFileDetectors(raw, files, manifests, rootDir, config, crossFile, options);
   cache.flush();
 
   const findings = dedupeAndSort(raw, fileMap);

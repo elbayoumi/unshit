@@ -1,3 +1,3 @@
 ### Changed
 
-- Speed up warm `guard --changed` by caching cross-file detector findings behind a content fingerprint and by loading per-file cache entries from a single index file instead of one JSON file per cached hash.
+- Speed up warm scans by loading per-file cache entries from a single `_index.json` index file instead of one JSON file per cached hash; cross-file detectors still run on every scan.
