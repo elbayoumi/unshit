@@ -194,3 +194,109 @@ test('evaluateRecall and evaluateFalsePositives compute rates', async () => {
   assert.equal(fp[0].falsePositives, 0);
   assert.equal(fp[0].negatives, 1);
 });
+
+test('unused-type-export scope: STAR-consumed files are out of scope and scored separately', async () => {
+  const lib = await loadLib();
+  const entries = await import(new URL('../../benchmark/recall/entries.mjs', import.meta.url).href) as any;
+  const repoRoot = new URL('../../', import.meta.url).pathname;
+  await withTempDir(async (dir) => {
+    await makeMiniProject(dir);
+    // A barrel with `export *` makes ./a.ts STAR-consumed in unshit's own
+    // dead-export analysis, exactly like the entry/public-API files we skip.
+    await writeFile(join(dir, 'src', 'index.ts'), "export * from './a.js';\n", 'utf8');
+    const all = [...files(), 'src/index.ts'];
+    const starConsumed: Set<string> = await entries.starConsumedFiles(dir, repoRoot);
+    assert.ok(starConsumed.has('src/a.ts'));
+    assert.ok(!starConsumed.has('src/b.ts'));
+
+    const eligible = entries.eligibleUnusedExportFiles(all, starConsumed);
+    assert.ok(!eligible.includes('src/a.ts'));
+    assert.ok(eligible.includes('src/b.ts'));
+
+    const inScope = lib.injectUnusedTypeExport(dir, all, 2, () => 0.1, starConsumed);
+    assert.equal(inScope.length, 2);
+    for (const inj of inScope) assert.ok(!starConsumed.has(inj.file));
+
+    const outOfScope = lib.injectUnusedTypeExportEntryPoints(dir, [...starConsumed], 1, () => 0.2);
+    assert.equal(outOfScope.length, 1);
+    assert.equal(outOfScope[0].file, 'src/a.ts');
+    assert.equal(outOfScope[0].ruleId, 'ts/unused-type-export');
+    assert.equal(outOfScope[0].reportRuleId, lib.UNUSED_TYPE_ENTRY_ROW);
+    assert.equal(outOfScope[0].outOfScope, true);
+    assert.equal(outOfScope[0].kind, 'unused-type-export-entry');
+    const content = await readFile(join(dir, outOfScope[0].file), 'utf8');
+    assert.match(content, new RegExp(`export type ${outOfScope[0].marker}`));
+    assert.ok(lib.findingMatchesInjection(
+      { ruleId: outOfScope[0].ruleId, file: outOfScope[0].file, message: `Exported type \`${outOfScope[0].marker}\` has zero references; safe to delete.` },
+      outOfScope[0],
+    ));
+    assert.match(entries.reasonForOutOfScopeMiss(outOfScope[0]), /out of scope/);
+    assert.equal(entries.reasonForOutOfScopeMiss(inScope[0]), 'no matching finding after injection');
+
+    const rows = lib.evaluateRecall([...inScope, ...outOfScope], []);
+    assert.equal(rows.length, 2);
+    const scopedRow = rows.find((r: any) => r.outOfScope);
+    assert.equal(scopedRow.ruleId, lib.UNUSED_TYPE_ENTRY_ROW);
+    assert.equal(scopedRow.injected, 1);
+    assert.equal(scopedRow.found, 0);
+    const inScopeRow = rows.find((r: any) => !r.outOfScope);
+    assert.equal(inScopeRow.ruleId, 'ts/unused-type-export');
+    assert.equal(inScopeRow.injected, 2);
+  });
+});
+
+test('synthetic TSX corpus generator is seeded and deterministic', async () => {
+  const gen = await import(new URL('../../benchmark/recall-extra/tsx-corpus.mjs', import.meta.url).href) as any;
+  await withTempDir(async (first) => {
+    await withTempDir(async (second) => {
+      const dirA = join(first, 'project');
+      const dirB = join(second, 'project');
+      const a = gen.generateTsxCorpus(dirA, 20261126);
+      const b = gen.generateTsxCorpus(dirB, 20261126);
+      assert.equal(a.componentCount, 40);
+      assert.deepEqual(a.files, b.files);
+      for (const rel of a.files as string[]) {
+        assert.equal(await readFile(join(dirA, rel), 'utf8'), await readFile(join(dirB, rel), 'utf8'));
+      }
+      const barrel = await readFile(join(dirA, 'src', 'index.ts'), 'utf8');
+      assert.equal(barrel.split('\n').filter((line) => line.length > 0).length, 40);
+      assert.ok(a.components.every((c: any) => barrel.includes(`export { ${c.name} } from './components/${c.name}.js';`)));
+      const pkg = JSON.parse(await readFile(join(dirA, 'package.json'), 'utf8'));
+      assert.equal(pkg.dependencies.react, '19.0.0');
+      const component = await readFile(join(dirA, a.components[0].file), 'utf8');
+      assert.match(component, /useState\(/);
+      assert.match(component, /<section/);
+
+      const other = gen.generateTsxCorpus(join(first, 'other'), 20261127);
+      assert.deepEqual(other.files, a.files);
+      let differs = false;
+      for (const rel of a.files as string[]) {
+        if (await readFile(join(first, 'other', rel), 'utf8') !== await readFile(join(dirA, rel), 'utf8')) differs = true;
+      }
+      assert.ok(differs, 'a different seed must change the generated corpus');
+    });
+  });
+});
+
+test('react/god-file injector shapes track the configured thresholds', async () => {
+  const { injectGodFile, injectGodFileNegatives } = await loadLib();
+  const { DEFAULT_CONFIG } = await import(new URL('../../dist/src/config.js', import.meta.url).href) as any;
+  await withTempDir(async (dir) => {
+    await makeMiniProject(dir);
+    const positives = injectGodFile(dir, files(), 2, () => 0.1);
+    const negatives = injectGodFileNegatives(dir, files(), 2, () => 0.2);
+    const posHooks = positives.find((i: any) => i.mode === 'hooks');
+    const posLines = positives.find((i: any) => i.mode === 'lines');
+    const negHooks = negatives.find((i: any) => i.mode === 'hooks');
+    const negLines = negatives.find((i: any) => i.mode === 'lines');
+    const hookCount = async (i: any) => ((await readFile(join(dir, i.file), 'utf8')).match(/useState\(/g) ?? []).length;
+    const lineCount = async (i: any) => (await readFile(join(dir, i.file), 'utf8')).split(/\r?\n/).length;
+
+    // god-file.ts compares with strict `>`: the negatives sit exactly at the
+    // configured limits and must not be reported; positives exceed them.
+    assert.equal(await hookCount(posHooks), DEFAULT_CONFIG.godFileMaxHooks + 1);
+    assert.equal(await hookCount(negHooks), DEFAULT_CONFIG.godFileMaxHooks);
+    assert.ok(await lineCount(posLines) > DEFAULT_CONFIG.godFileMaxLines);
+    assert.equal(await lineCount(negLines), DEFAULT_CONFIG.godFileMaxLines);
+  });
+});

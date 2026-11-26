@@ -1,0 +1,11 @@
+## [Unreleased]
+
+### Changed
+
+- `benchmark/recall-extra` now targets `ts/unused-type-export` only at files outside unshit's STAR-consumed entry/public-API set; deliberate entry-point injections are reported in a separate out-of-scope row and excluded from in-scope recall.
+- `react/god-file` is now measured on a deterministic offline synthetic React/TSX corpus instead of being reported as unmeasurable; results are reported for dev seed, holdout seed, and pooled counts with Wilson 95% intervals.
+
+### Added
+
+- Seeded offline TSX mini-corpus generator for the recall-extra benchmark (`benchmark/recall-extra/tsx-corpus.mjs`); no network access or corpus modifications.
+- Recall-extra tests for scope classification, generator determinism, and god-file injector alignment with the configured thresholds.

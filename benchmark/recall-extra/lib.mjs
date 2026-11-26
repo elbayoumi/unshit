@@ -9,6 +9,7 @@ import {
   injectUnusedTypeExport, injectUnusedTypeExportNegatives,
   injectUnlistedDependency, injectUnlistedDependencyNegatives,
 } from './inject.mjs';
+import { injectUnusedTypeExportEntryPoints, UNUSED_TYPE_ENTRY_ROW, listExtraSourceFiles } from './inject-scope.mjs';
 
 export {
   injectNoDoubleCast, injectNoDoubleCastNegatives,
@@ -17,6 +18,8 @@ export {
   injectGodFile, injectGodFileNegatives,
   injectImportCycle, injectImportCycleNegatives,
   injectUnusedTypeExport, injectUnusedTypeExportNegatives,
+  injectUnusedTypeExportEntryPoints, UNUSED_TYPE_ENTRY_ROW,
+  listExtraSourceFiles,
   injectUnlistedDependency, injectUnlistedDependencyNegatives,
 };
 
@@ -41,6 +44,7 @@ const MATCHERS = {
   'react/god-file': sameFile, 'react/god-file-neg': sameFile,
   'import-cycle': cycleMatch, 'import-cycle-neg': cycleMatch,
   'unused-type-export': hasMarker, 'unused-type-export-neg': hasMarker,
+  'unused-type-export-entry': hasMarker,
   'unlisted-dependency': hasMarker, 'unlisted-dependency-neg': hasMarker,
 };
 
@@ -53,8 +57,13 @@ export function findingMatchesInjection(finding, inj) {
 export function evaluateRecall(injections, afterFindings) {
   const buckets = new Map();
   for (const inj of injections) {
-    if (!buckets.has(inj.ruleId)) buckets.set(inj.ruleId, { ruleId: inj.ruleId, injected: 0, found: 0, misses: [], hits: [] });
-    const b = buckets.get(inj.ruleId);
+    // Deliberate out-of-scope injections get their own report row, so they
+    // never inflate (or deflate) the in-scope recall denominator.
+    const rowId = inj.reportRuleId ?? inj.ruleId;
+    if (!buckets.has(rowId)) {
+      buckets.set(rowId, { ruleId: rowId, outOfScope: Boolean(inj.outOfScope), injected: 0, found: 0, misses: [], hits: [] });
+    }
+    const b = buckets.get(rowId);
     b.injected++;
     const hit = afterFindings.find((f) => findingMatchesInjection(f, inj));
     if (hit) { b.found++; b.hits.push({ injection: inj, finding: pickFinding(hit) }); }
@@ -93,19 +102,31 @@ export function injectAllPositives(work, seed, counts, opts = {}) {
   const rand = mulberry32(seed);
   const files = listSourceFiles(work);
   const threshold = opts.complexityMax ?? 25;
+  const skipTypeExportFiles = opts.skipTypeExportFiles ?? null;
   const plan = [
     ['noDoubleCast', injectNoDoubleCast],
     ['redundantCatch', injectRedundantCatch],
     ['highComplexity', (w, f, n, r) => injectHighComplexity(w, f, n, r, threshold)],
     ['godFile', injectGodFile, opts.includeReactGodFile !== false],
     ['importCycle', injectImportCycle],
-    ['unusedTypeExport', injectUnusedTypeExport],
+    ['unusedTypeExport', (w, f, n, r) => injectUnusedTypeExport(w, f, n, r, skipTypeExportFiles)],
     ['unlistedDependency', injectUnlistedDependency],
   ];
   const out = [];
   for (const [key, fn, enabled = true] of plan) {
     if (!enabled) continue;
     out.push(...fn(work, files, counts[key] ?? 15, rand));
+  }
+  // Separate, small set of entry/public-API injections with its own seed so
+  // it cannot perturb the in-scope file selection.
+  if (opts.entryTypeExportFiles?.length) {
+    const entryRand = mulberry32((seed ^ 0x9e3779b9) >>> 0);
+    out.push(...injectUnusedTypeExportEntryPoints(
+      work,
+      opts.entryTypeExportFiles,
+      Math.min(opts.entryInjections ?? 5, opts.entryTypeExportFiles.length),
+      entryRand,
+    ));
   }
   return out;
 }

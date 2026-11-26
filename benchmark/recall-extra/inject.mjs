@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { mulberry32, pickN, listSourceFiles as rawListSourceFiles, wilson95 } from '../recall/lib.mjs';
+import { pickN, listSourceFiles as rawListSourceFiles, wilson95 } from '../recall/lib.mjs';
 
 export { wilson95 } from '../recall/lib.mjs';
 
@@ -38,10 +38,6 @@ function tsLikeNonTest(files) {
 
 function tsNonTest(files) {
   return files.filter((f) => /\.(ts|tsx)$/.test(f) && !/\.d\.ts$/.test(f));
-}
-
-function hasReactTsx(files) {
-  return files.some((f) => /\.(tsx|jsx)$/.test(f));
 }
 
 // --- Positive injectors ---
@@ -172,9 +168,13 @@ function relativeImport(fromDir, toRel) {
   return prefix + downs.join('/');
 }
 
-export function injectUnusedTypeExport(work, files, n, rand) {
-  const candidates = tsNonTest(files);
-  const picked = pickN(candidates, n, rand);
+export function injectUnusedTypeExport(work, files, n, rand, skipFiles = null) {
+  // STAR-consumed files are entry points / public API by design: the
+  // dead-exports detector intentionally ignores unused exports there. In-scope
+  // injections must avoid them (scope is computed by the runner from unshit's
+  // compiled analysis, not reimplemented here).
+  const candidates = tsNonTest(files).filter((f) => !skipFiles || !skipFiles.has(f));
+  const picked = pickN(candidates, Math.min(n, candidates.length), rand);
   const injections = [];
   for (let i = 0; i < picked.length; i++) {
     const file = picked[i];
