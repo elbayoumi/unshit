@@ -1,0 +1,9 @@
+### Added
+- `tests/clones-template-literal-type.test.ts` proving tokens after a template literal type are produced and that a duplicate block after one is detected.
+
+### Changed
+- `benchmark/recall/results.json` and `docs/research/recall.md` regenerated (dev and holdout now 447/447, 100.0%; tokenizer-blind injections dropped to 0).
+
+### Fixed
+- `src/detectors/clones-tokenize.ts`: `collectSkipRanges` now blanks `TemplateLiteralType` nodes (e.g. `type T = `${A}-${B}``), preventing `ts.createScanner` from mis-scanning the closing brace and truncating the token stream.
+(note) zod duplicate-block findings rose from 45 to 61 because files that were truncated are now fully tokenized.
