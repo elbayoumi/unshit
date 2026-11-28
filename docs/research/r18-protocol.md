@@ -90,3 +90,20 @@ If one rule's `undecidable` bounds could flip its verdict, it is inconclusive.
 | pmndrs/zustand | small library | `5d66d53be80363b94491868b41325ea058fd16bb` | no |
 
 None of their names appear in earlier tests, benchmarks or research notes in this repository.
+
+## Notes added 2026-11-29, before either tool ran on the installed copies
+
+- **Cache:** unshit caches per-file findings by default; knip does not. unshit runs
+  with `--no-cache`, and `.unshit/` is removed before every run (the five dev copies
+  carried one over from the corpus).
+- **rallly config:** both tools run at the repository root, where knip does not read
+  `apps/web/knip.json`. The project has no script that runs knip. To respect the
+  file, knip findings on `apps/web/i18next-scanner.config.js` or on exports tagged
+  `@lintignore` under `apps/web` are removed before matching.
+- **Installs:** execa and fastify ship no lockfile; the generated ones are saved.
+  zod's `pnpm-lock.yaml` fails under pnpm (`no entry for 'zod@4.6.7'`), so it was
+  resolved afresh with pnpm 12.15.0; the generated lockfile is saved, the shipped one
+  restored. excalidraw's `yarn.lock` was pointed at registry.npmjs.org for the
+  install and restored. All installs ran with lifecycle scripts disabled.
+- **Runner:** `benchmark/r18/run.mjs`.
+
