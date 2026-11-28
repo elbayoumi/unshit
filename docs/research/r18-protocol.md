@@ -77,3 +77,16 @@ for that tool.
 - **Inconclusive (غير محسوم):** everything else, including too few items.
 
 If one rule's `undecidable` bounds could flip its verdict, it is inconclusive.
+
+## Recorded projects (added 2026-11-28, before either tool ran on them)
+
+| Holdout project | Kind | Commit | Ships knip config |
+|---|---|---|---|
+| umami-software/umami | web application | `dbb8d606fbd4e99220fb83bcb4abad3e0f97f42a` | no |
+| louislam/uptime-kuma | web application | `ddbf68609cb76b0f85736ccbcf5683a2e4b9b442` | no |
+| excalidraw/excalidraw | monorepo, app and packages | `f4e5226a3d84d51758e5967c23674f3671c11ea5` | no |
+| lukevella/rallly | monorepo, application | `19241aa1de4bcaa8984599e7ad5b08a03462a3e9` | yes (`apps/web/knip.json`) |
+| trpc/trpc | monorepo, library | `07180f3a07094649340d864db9f5cb4a22dfbe7b` | no |
+| pmndrs/zustand | small library | `5d66d53be80363b94491868b41325ea058fd16bb` | no |
+
+None of their names appear in earlier tests, benchmarks or research notes in this repository.
