@@ -1,0 +1,3 @@
+- feat: scan and analyze `.mts`/`.cts` (and treat `.d.mts`/`.d.cts` like `.d.ts`) across walker, config defaults, import graph/resolvers, clones/hook/mcp checks, dead-exports/unused-file heuristics, structure/code-ext sets, and fixers; add NodeNext-style fallbacks for `./x.mjs`→`x.mts`/`x.d.mts`, `./x.cjs`→`x.cts`/`x.d.cts` (preferring real `.mjs`/`.cjs` when present).
+- fix: share declaration-file detection across the scanner, import graph, complexity and TypeScript AST rules; keep the explicit JS-specifier fallback limited to TypeScript source candidates, leaving `.js`/`.jsx` resolution unchanged.
+- fix: ignore Deno `npm:` specifiers in `deps/unlisted-dependency`; add `.mts`/`.cts` regression tests and document the default extension coverage.

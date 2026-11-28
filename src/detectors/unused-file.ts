@@ -1,12 +1,12 @@
 import ts from 'typescript';
 import { join } from 'node:path';
 import type { Detector, DetectorContext, FileEntry, Finding } from '../contracts.js';
+import { isDeclarationFile } from '../core/declaration-file.js';
 import { buildImportGraph, createTsSpecResolver } from '../core/import-graph.js';
 import { entryPointFileSet } from './dead-exports.js';
 import { collectModuleSpecs, safeReadText } from './deps-shared.js';
 
-const TS_LIKE = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs']);
-const CODE_REF_LIKE = new Set([...TS_LIKE, '.mts', '.cts']);
+const TS_LIKE = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']);
 
 /** Explicit relative paths with a code extension; bare specifiers never match. */
 const CODE_PATH_REF_RE = /^\.\.?\/[^\n"'`]*\.(?:ts|tsx|js|jsx|mjs|cjs|mts|cts)$/i;
@@ -118,7 +118,7 @@ function collectPathLiteralRefTargets(ctx: DetectorContext): Set<string> {
     if (fromRoot) used.add(fromRoot);
   };
   for (const file of ctx.files) {
-    if (!CODE_REF_LIKE.has(file.ext) || !file.sourceFile) continue;
+    if (!TS_LIKE.has(file.ext) || !file.sourceFile) continue;
     const visit = (node: ts.Node): void => {
       if (ts.isCallExpression(node)) {
         for (const arg of node.arguments) {
@@ -278,7 +278,7 @@ export const unusedFileDetector: Detector = {
     const pathLitRefs = collectPathLiteralRefTargets(ctx);
     const findings: Finding[] = [];
     for (const file of ctx.files) {
-      if (!TS_LIKE.has(file.ext) || file.relPath.endsWith('.d.ts')) continue;
+      if (!TS_LIKE.has(file.ext) || isDeclarationFile(file.relPath)) continue;
       if (entries.has(file.relPath)) continue;
       if (graph.incomingOf(file.relPath).length > 0 || dynamic.has(file.relPath) || typeOnly.has(file.relPath)) continue;
       if (scriptRefs.has(file.relPath) || configRefs.has(file.relPath) || pathLitRefs.has(file.relPath)) continue;
