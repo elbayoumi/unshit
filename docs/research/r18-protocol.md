@@ -127,3 +127,19 @@ Seen at this point: exit codes, stderr, timings and per-type finding counts.
 - **Speed is provisional:** the 1-minute load average was 13 to 16 on 15 cores during the
   run, and Spotlight indexing was among the busiest processes. Timings are to be measured
   again on a quiet machine.
+
+## Notes added 2026-11-29, before any judge verdict existed
+
+- **No verdicts yet:** the free OpenCode models tried as judges (`seaglass-alpha-free`,
+  `big-pickle`, `iceman-free`) stopped with `Free usage limit reached` before writing a
+  verdict.
+- **Scoring code:** `benchmark/r18/metrics.mjs`, written now. It fixes these readings of
+  the text above:
+  - A stratum's share of true items is `true / (true + false)` of its sample.
+  - "From at least 3 projects": at least 3 projects hold a sampled item judged true.
+  - "Bounds could flip": each stratum's undecidable items are taken as all true or all
+    false, in all eight combinations; any change of verdict makes the rule inconclusive.
+  - The bootstrap takes 10000 replicates with seed 20261128 and reports percentile
+    intervals. A replicate in which a needed stratum has no decided item is skipped.
+  - The second judge repeats 20% of each rule's sample, rounded up, drawn with the same
+    seed (`--draw-second`).
