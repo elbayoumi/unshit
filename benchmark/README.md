@@ -493,5 +493,6 @@ copy's `.unshit/` before every run.
 
 ```bash
 node benchmark/r18/run.mjs --out <raw-dir> --knip <tools>/node_modules/.bin/knip <project> [...]
+node benchmark/r18/sample.mjs --raw <raw-dir> --projects <copies-dir> --out <dir> <project> [...]
 ```
 

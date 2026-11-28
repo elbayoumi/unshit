@@ -107,3 +107,23 @@ None of their names appear in earlier tests, benchmarks or research notes in thi
   install and restored. All installs ran with lifecycle scripts disabled.
 - **Runner:** `benchmark/r18/run.mjs`.
 
+
+## Notes added 2026-11-29, after the first run and before matching or judging
+
+Seen at this point: exit codes, stderr, timings and per-type finding counts.
+
+- **Excluded:** umami and trpc, by the config-load rule above. knip exit 2.
+  - umami: `Error loading prisma.config.ts (Cannot resolve environment variable: DATABASE_URL.)`
+  - trpc: `Error loading examples/tanstack-start-sse-chat/drizzle.config.ts (Missing POSTGRES_URL
+    or DATABASE_URL environment variable)` and `Error loading examples/nuxt/nuxt.config.ts
+    (File './.nuxt/tsconfig.json' not found.)`
+
+  The verdict set is zustand, uptime-kuma, excalidraw and rallly. Both loaders failed for
+  want of environment or generated files we did not provide; it is not a measurement of
+  either tool on these two projects.
+- **knip stdout:** on rallly and trpc, project config files print before the JSON report.
+  The report is read from its first `{"issues"`.
+- **Judging scope:** only the holdout verdict set is sampled and judged.
+- **Speed is provisional:** the 1-minute load average was 13 to 16 on 15 cores during the
+  run, and Spotlight indexing was among the busiest processes. Timings are to be measured
+  again on a quiet machine.
