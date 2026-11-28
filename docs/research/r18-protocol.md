@@ -1,0 +1,79 @@
+# Round 18 protocol: fair dead-code comparison with knip
+
+Written before any round-18 measurement. Changing a criterion after results exist
+requires a dated note here that says what changed and why; the original text stays.
+
+## Question
+
+For each rule, is unshit ahead of knip on code neither the detectors nor the oracle
+were tuned on? The answer is given per rule. No aggregate "better than knip" claim.
+
+| unshit rule | knip issue types |
+|---|---|
+| `ts/unused-file` | `files` |
+| `ts/unused-export` | `exports` |
+| `ts/unused-type-export` | `types` |
+| `deps/unused-dependency` | `dependencies`, `devDependencies` |
+
+## Data
+
+- **Dev set:** hono, execa, zod, commander.js, fastify. Used to find and fix bugs.
+  Numbers on it are never reported as precision on unseen code.
+- **Holdout set:** projects not used in any earlier round, including applications and
+  at least one monorepo, not only libraries. Names and commit SHAs are recorded here
+  before either tool runs on them. No fix based on a holdout finding is made before
+  the holdout numbers are recorded. After that the set counts as dev data.
+
+## Run conditions
+
+- Both tools run on a copy of each project with dependencies installed, with install
+  lifecycle scripts disabled. The project checkout used for judging is the same one.
+- knip version 6.48.0. A knip or unshit config that the project itself ships is
+  respected; we add none of our own. Each project is labelled "ships knip config"
+  or not, and results are also split by that label.
+- A project where either tool fails to load or reports a config-load error is listed
+  as excluded with the error, not silently counted.
+
+## Matching
+
+A finding is `(project, rule, file, symbol)`; for dependencies
+`(project, manifest, package)`. Findings split into: both tools, unshit only, knip only.
+A finding in a file that one tool excludes by default is kept and counted as a miss
+for that tool.
+
+## Judging
+
+- **True issue:** removing it (the file, the `export` keyword, or the dependency
+  declaration) breaks no install, build, type check, test, package script, runtime
+  load by path, or public API reachable through the package's published entry points.
+- Verdicts: `true`, `false`, `undecidable`, each with `file:line` evidence or the
+  searches that came back empty.
+- Sample per project-pooled rule: for each of "unshit only" and "knip only", all items
+  if at most 40, else 40 drawn with seed 20261128; from "both", 20 drawn the same way.
+- The judge gets a shuffled list with tool labels and tool messages removed. A second
+  judge repeats at least 20% of items; disagreements are reported with their count and
+  settled by a third pass against the definition above.
+- Judges are not the agents that changed detector or oracle code in this round.
+
+## Metrics, per rule
+
+- **Precision:** `true / (true + false)`, estimated per tool by weighting each stratum
+  (both, own-only) by its full size. `undecidable` is reported separately with the
+  bounds it implies (all true, all false).
+- **Relative recall:** the tool's share of the estimated true issues pooled from both
+  tools. Issues missed by both are invisible, so this is not absolute recall.
+- **Speed:** median wall time of 5 runs after 1 warm-up, same machine, same copy.
+  Reported next to the verdict and never merged into it.
+- 95% intervals come from a seeded bootstrap that resamples within strata.
+
+## Verdict, per rule, on the holdout only
+
+- **Ahead:** unshit's precision estimate is not below knip's, the 95% interval of the
+  relative-recall difference (unshit − knip) is entirely above 0, and there are at
+  least 20 estimated pooled true issues from at least 3 projects.
+- **Behind:** the mirror image in knip's favour.
+- **Trade-off:** each tool is better on one of precision or relative recall, with the
+  95% interval of each of those differences excluding 0.
+- **Inconclusive (غير محسوم):** everything else, including too few items.
+
+If one rule's `undecidable` bounds could flip its verdict, it is inconclusive.
