@@ -183,9 +183,83 @@ export function isCommonTooling(name: string): boolean {
   return TOOLING_PREFIXES.some((prefix) => name === prefix || name.startsWith(`${prefix}-`));
 }
 
+/** Package name of the `webpack` CLI: the `webpack` binary ships in this package, not in `webpack`. */
+const WEBPACK_CLI_PACKAGE = 'webpack-cli';
+/** Shell command name provided by `webpack-cli`. */
+const WEBPACK_COMMAND = 'webpack';
+
+/** Package runners whose next word can be a package/binary name. */
+const SCRIPT_RUNNER_WORDS = new Set(['npx', 'npm', 'pnpm', 'yarn', 'bun', 'bunx', 'pnpx']);
+/** Explicit "execute this package's binary" subcommands of npm/pnpm/yarn/bun. `run`/`run-script` are NOT included. */
+const RUNNER_EXEC_SUBCOMMANDS = new Set(['exec', 'x', 'dlx']);
+/** Shell env assignment prefix, e.g. `NODE_ENV=production`. */
+const ENV_ASSIGN_RE = /^[A-Za-z_][A-Za-z0-9_]*=/;
+const SHELL_COMMAND_SPLIT_RE = /&&|\|\||;|\||&|\n|\r|\(|\)/;
+
+function unquoteToken(token: string): string {
+  if (token.length >= 2) {
+    const first = token[0];
+    const last = token[token.length - 1];
+    if ((first === '"' && last === '"') || (first === "'" && last === "'")) return token.slice(1, -1);
+  }
+  return token;
+}
+
+function skipRunnerFlags(tokens: string[], start: number): number {
+  let j = start;
+  while (j < tokens.length && tokens[j]!.startsWith('-')) {
+    if (tokens[j] === '--') return j + 1;
+    j++;
+  }
+  return j;
+}
+
+/**
+ * True when `value` (a package.json script) invokes `command` as a shell
+ * command: `command` at a command position (start of the script or after
+ * `&&`, `||`, `;`, `|`, `&`, `(`, `)`, a newline, with leading `VAR=value`
+ * env assignments skipped), or `command` as the package name passed to
+ * `npx`, `npm exec`/`npm x`, `pnpm exec`/`pnpm dlx`, `yarn exec`/`yarn dlx`
+ * or `bunx`/`bun x`, or `yarn X`/`pnpm X`. `npm run X`, `npm X`, `pnpm run X`, `echo X` and
+ * occurrences inside larger words or quoted strings-as-data do not count.
+ */
+export function scriptInvokesCommand(value: string, command: string): boolean {
+  for (const segment of value.split(SHELL_COMMAND_SPLIT_RE)) {
+    const tokens = segment.trim().split(/\s+/).filter(Boolean).map(unquoteToken);
+    let i = 0;
+    // `cross-env A=1 webpack` is the portable spelling of `A=1 webpack`.
+    while (i < tokens.length && (tokens[i] === 'cross-env' || ENV_ASSIGN_RE.test(tokens[i]!))) i++;
+    if (i >= tokens.length) continue;
+    const first = tokens[i]!;
+    if (first === command) return true;
+    if (!SCRIPT_RUNNER_WORDS.has(first)) continue;
+    let j = i + 1;
+    // `npx webpack` / `bunx webpack`: package name directly; `npm exec webpack`, `pnpm dlx webpack`, …: explicit exec subcommand.
+    if (first === 'npx' || first === 'bunx' || first === 'pnpx') {
+      j = skipRunnerFlags(tokens, j);
+      if (j < tokens.length && tokens[j] === command) return true;
+      continue;
+    }
+    if (j < tokens.length && RUNNER_EXEC_SUBCOMMANDS.has(tokens[j]!)) {
+      j = skipRunnerFlags(tokens, j + 1);
+      if (j < tokens.length && tokens[j] === command) return true;
+    } else if ((first === 'yarn' || first === 'pnpm') && tokens[j] === command) {
+      // `yarn webpack` / `pnpm webpack` run the binary (the caller rules out a same-named script).
+      return true;
+    }
+  }
+  return false;
+}
+
 export function scriptsReference(scripts: Record<string, unknown> | undefined, name: string): boolean {
   if (!scripts) return false;
-  return Object.values(scripts).some((value) => typeof value === 'string' && value.includes(name));
+  const values = Object.values(scripts).filter((value): value is string => typeof value === 'string');
+  if (values.some((value) => value.includes(name))) return true;
+  // `webpack-cli` ships the `webpack` binary: a script that runs the `webpack`
+  // command requires `webpack-cli`, even when the package name never appears.
+  if (name === WEBPACK_CLI_PACKAGE && !Object.hasOwn(scripts, WEBPACK_COMMAND)
+    && values.some((value) => scriptInvokesCommand(value, WEBPACK_COMMAND))) return true;
+  return false;
 }
 
 /** Dep referenced by name in a root config-file name, e.g. `xo.config.js` → dep `xo`. */

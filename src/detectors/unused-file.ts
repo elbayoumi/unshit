@@ -37,6 +37,20 @@ function packageScriptsOf(content: string): Record<string, unknown> | null {
   return scripts as Record<string, unknown>;
 }
 
+/**
+ * esbuild named-entry-point token `name=path`: `name` is the output name,
+ * `path` is an exact input path relative to the package. `name` must be
+ * non-empty and not start with `-` (a `--flag=value` is never an entry point);
+ * `path` must resolve exactly against scanned files. Returns `path`, or null.
+ */
+function esbuildNamedEntryPath(token: string): string | null {
+  const eq = token.indexOf('=');
+  if (eq <= 0 || eq === token.length - 1) return null; // no `=`, empty name, or empty path
+  const name = token.slice(0, eq);
+  if (name.startsWith('-')) return null; // `--flag=value`, not a named entry point
+  return token.slice(eq + 1);
+}
+
 /** Every scanned-file path a single package's script values point at. */
 function scriptTargetsFor(dir: string, scripts: Record<string, unknown>, fileSet: Set<string>): Set<string> {
   const found = new Set<string>();
@@ -45,6 +59,12 @@ function scriptTargetsFor(dir: string, scripts: Record<string, unknown>, fileSet
     for (const token of value.split(SCRIPT_TOKEN_SPLIT_RE)) {
       const target = resolveExactRef(dir, token, fileSet);
       if (target) found.add(target);
+      // esbuild named entry points `name=path`: resolve `path` exactly; `name` itself is irrelevant.
+      const namedPath = esbuildNamedEntryPath(token);
+      if (namedPath !== null) {
+        const namedTarget = resolveExactRef(dir, namedPath, fileSet);
+        if (namedTarget) found.add(namedTarget);
+      }
     }
   }
   return found;
