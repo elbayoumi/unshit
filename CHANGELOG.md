@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Added
+- `benchmark/g4/run.mjs` now does 1 warm-up run and reports the median of 5 measured runs (was 3 runs, no warm-up).
 - `tests/clones-template-literal-type.test.ts` proves tokens after a template literal type are produced and a duplicate block after one is detected.
 - recall-extra: a seeded synthetic React/TSX corpus (`benchmark/recall-extra/synthetic-react.mjs`) so `react/god-file` is measured: 30/30 recall, 0/20 hard-negative FP (synthetic, labelled so).
 - `benchmark/hook-latency`: measures p50/p95 of `unshit hook --stdin`; findings in `docs/research/hook-latency.md`.

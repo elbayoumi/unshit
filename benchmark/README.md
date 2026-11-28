@@ -212,8 +212,9 @@ per-project tables (fastify has no `tsconfig`, so it gets no typecheck there).
 ## 6. G4 head-to-head — `benchmark/g4/`
 
 **Purpose.** Run unshit and five competitor tools (knip, jscpd, dependency-cruiser, oxlint,
-biome) on the same five corpus repos, 3 runs each, median wall time and raw counts side by
-side. Counts only — no precision/recall claim.
+biome) on the same five corpus repos: 1 warm-up run, then 5 measured runs each, median wall
+time and raw counts side by side. The results recorded for G4 predate this and used 3 runs
+without a warm-up. Counts only — no precision/recall claim.
 
 **Command.**
 
