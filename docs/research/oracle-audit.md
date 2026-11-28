@@ -1,6 +1,6 @@
 # Independent oracle audit of dead-code findings
 
-Generated: 2026-11-28T03:21:33.279Z
+Generated: 2026-11-28T20:48:25.589Z
 
 ## Method
 
@@ -17,15 +17,15 @@ Generated: 2026-11-28T03:21:33.279Z
 
 ## Results
 
-Pooled: C=205, D=0, U=57, N=262. Precision lower **78.2%**, upper **100.0%**, Wilson 95% [72.9%, 100.0%]. Confirmed-only precision 100.0%.
+Pooled: C=201, D=0, U=57, N=258. Precision lower **77.9%**, upper **100.0%**, Wilson 95% [72.5%, 100.0%]. Confirmed-only precision 100.0%.
 
 ## Verdict movement vs the previous run
 
 This compares the current findings against the `results.json` that was on disk before this run; it is not a claim about a particular development round.
 
-Previous run generated at `2026-11-28T02:38:08.957Z`: C=205, D=1, U=59, N=265.
+Previous run generated at `2026-11-28T03:21:33.279Z`: C=205, D=0, U=57, N=262.
 
-This run: C=205, D=0, U=57, N=262.
+This run: C=201, D=0, U=57, N=258.
 
 UNSURE -> CONFIRMED: 0. UNSURE -> CONTRADICTED: 0. CONFIRMED -> UNSURE: 0. CONTRADICTED -> UNSURE: 0.
 
@@ -37,18 +37,18 @@ No verdicts moved relative to the previous run.
 
 | Rule | Confirmed | Contradicted | Unsure | Total | Precision (lower) | Precision (upper) | Wilson 95% |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| `deps/unused-dependency` | 7 | 0 | 10 | 17 | 41.2% | 100.0% | [21.6%, 100.0%] |
+| `deps/unused-dependency` | 6 | 0 | 10 | 16 | 37.5% | 100.0% | [18.5%, 100.0%] |
 | `ts/unused-export` | 28 | 0 | 21 | 49 | 57.1% | 100.0% | [43.3%, 100.0%] |
-| `ts/unused-file` | 121 | 0 | 5 | 126 | 96.0% | 100.0% | [91.0%, 100.0%] |
+| `ts/unused-file` | 118 | 0 | 5 | 123 | 95.9% | 100.0% | [90.8%, 100.0%] |
 | `ts/unused-type-export` | 49 | 0 | 21 | 70 | 70.0% | 100.0% | [58.5%, 100.0%] |
 
 ### Per corpus
 
 | Corpus | Confirmed | Contradicted | Unsure | Total | Precision (lower) | Precision (upper) | Wilson 95% |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| `commander.js` | 4 | 0 | 0 | 4 | 100.0% | 100.0% | [51.0%, 100.0%] |
+| `commander.js` | 3 | 0 | 0 | 3 | 100.0% | 100.0% | [43.9%, 100.0%] |
 | `execa` | 3 | 0 | 0 | 3 | 100.0% | 100.0% | [43.9%, 100.0%] |
-| `fastify` | 22 | 0 | 0 | 22 | 100.0% | 100.0% | [85.1%, 100.0%] |
+| `fastify` | 19 | 0 | 0 | 19 | 100.0% | 100.0% | [83.2%, 100.0%] |
 | `hono` | 27 | 0 | 28 | 55 | 49.1% | 100.0% | [36.4%, 100.0%] |
 | `zod` | 149 | 0 | 29 | 178 | 83.7% | 100.0% | [77.6%, 100.0%] |
 
@@ -56,11 +56,11 @@ No verdicts moved relative to the previous run.
 
 | Corpus | Rule | Confirmed | Contradicted | Unsure | Total | Precision (lower) | Precision (upper) | Wilson 95% |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
-| `commander.js` | `ts/unused-file` | 4 | 0 | 0 | 4 | 100.0% | 100.0% | [51.0%, 100.0%] |
+| `commander.js` | `ts/unused-file` | 3 | 0 | 0 | 3 | 100.0% | 100.0% | [43.9%, 100.0%] |
 | `execa` | `deps/unused-dependency` | 1 | 0 | 0 | 1 | 100.0% | 100.0% | [20.7%, 100.0%] |
 | `execa` | `ts/unused-file` | 2 | 0 | 0 | 2 | 100.0% | 100.0% | [34.2%, 100.0%] |
-| `fastify` | `deps/unused-dependency` | 4 | 0 | 0 | 4 | 100.0% | 100.0% | [51.0%, 100.0%] |
-| `fastify` | `ts/unused-file` | 18 | 0 | 0 | 18 | 100.0% | 100.0% | [82.4%, 100.0%] |
+| `fastify` | `deps/unused-dependency` | 3 | 0 | 0 | 3 | 100.0% | 100.0% | [43.9%, 100.0%] |
+| `fastify` | `ts/unused-file` | 16 | 0 | 0 | 16 | 100.0% | 100.0% | [80.6%, 100.0%] |
 | `hono` | `deps/unused-dependency` | 0 | 0 | 2 | 2 | 0.0% | 100.0% | [0.0%, 100.0%] |
 | `hono` | `ts/unused-export` | 7 | 0 | 9 | 16 | 43.8% | 100.0% | [23.1%, 100.0%] |
 | `hono` | `ts/unused-file` | 1 | 0 | 0 | 1 | 100.0% | 100.0% | [20.7%, 100.0%] |

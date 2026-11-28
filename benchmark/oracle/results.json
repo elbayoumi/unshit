@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-11-28T03:21:33.279Z",
+  "generatedAt": "2026-11-28T20:48:25.589Z",
   "corpora": [
     "hono",
     "zod",
@@ -122,7 +122,7 @@
         "grade": "A",
         "totalFiles": 299,
         "totalLines": 81613,
-        "totalFindings": 62,
+        "totalFindings": 59,
         "byCategory": {
           "css": 0,
           "types": 0,
@@ -130,19 +130,19 @@
           "architecture": 24,
           "slop": 1,
           "duplication": 15,
-          "dead-code": 22
+          "dead-code": 19
         },
         "bySeverity": {
           "error": 0,
-          "warn": 46,
+          "warn": 43,
           "info": 16
         }
       },
-      "totalFindings": 62,
-      "trackedFindings": 22,
+      "totalFindings": 59,
+      "trackedFindings": 19,
       "byRule": {
-        "deps/unused-dependency": 4,
-        "ts/unused-file": 18
+        "deps/unused-dependency": 3,
+        "ts/unused-file": 16
       }
     },
     {
@@ -152,7 +152,7 @@
         "grade": "A",
         "totalFiles": 161,
         "totalLines": 21078,
-        "totalFindings": 15,
+        "totalFindings": 14,
         "byCategory": {
           "css": 0,
           "types": 3,
@@ -160,33 +160,33 @@
           "architecture": 7,
           "slop": 0,
           "duplication": 1,
-          "dead-code": 4
+          "dead-code": 3
         },
         "bySeverity": {
           "error": 0,
-          "warn": 14,
+          "warn": 13,
           "info": 1
         }
       },
-      "totalFindings": 15,
-      "trackedFindings": 4,
+      "totalFindings": 14,
+      "trackedFindings": 3,
       "byRule": {
-        "ts/unused-file": 4
+        "ts/unused-file": 3
       }
     }
   ],
   "pooled": {
-    "confirmed": 205,
+    "confirmed": 201,
     "contradicted": 0,
     "unsure": 57,
-    "total": 262,
-    "precisionLower": 0.7824427480916031,
+    "total": 258,
+    "precisionLower": 0.7790697674418605,
     "precisionUpper": 1,
     "precisionConfirmedOnly": 1,
     "wilson95": {
-      "lowerBoundLow": 0.7285973911460679,
+      "lowerBoundLow": 0.7245580489218362,
       "upperBoundHigh": 0.9999999999999999,
-      "confirmedOnlyLow": 0.9816058610086978,
+      "confirmedOnlyLow": 0.9812466731939421,
       "confirmedOnlyHigh": 0.9999999999999999
     }
   },
@@ -198,37 +198,37 @@
       "CONTRADICTED_TO_UNSURE": []
     },
     "flips": [],
-    "previousGeneratedAt": "2026-11-28T02:38:08.957Z",
+    "previousGeneratedAt": "2026-11-28T03:21:33.279Z",
     "previousPooled": {
       "confirmed": 205,
-      "contradicted": 1,
-      "unsure": 59,
-      "total": 265,
-      "precisionLower": 0.7735849056603774,
-      "precisionUpper": 0.9962264150943396,
-      "precisionConfirmedOnly": 0.9951456310679612,
+      "contradicted": 0,
+      "unsure": 57,
+      "total": 262,
+      "precisionLower": 0.7824427480916031,
+      "precisionUpper": 1,
+      "precisionConfirmedOnly": 1,
       "wilson95": {
-        "lowerBoundLow": 0.7194959099451111,
-        "upperBoundHigh": 0.9993335587332123,
-        "confirmedOnlyLow": 0.9730199431901183,
-        "confirmedOnlyHigh": 0.9991425701019494
+        "lowerBoundLow": 0.7285973911460679,
+        "upperBoundHigh": 0.9999999999999999,
+        "confirmedOnlyLow": 0.9816058610086978,
+        "confirmedOnlyHigh": 0.9999999999999999
       }
     }
   },
   "perRule": [
     {
       "name": "deps/unused-dependency",
-      "confirmed": 7,
+      "confirmed": 6,
       "contradicted": 0,
       "unsure": 10,
-      "total": 17,
-      "precisionLower": 0.4117647058823529,
+      "total": 16,
+      "precisionLower": 0.375,
       "precisionUpper": 1,
       "precisionConfirmedOnly": 1,
       "wilson95": {
-        "lowerBoundLow": 0.21611056790214814,
+        "lowerBoundLow": 0.18481232558863633,
         "upperBoundHigh": 1,
-        "confirmedOnlyLow": 0.6456695649333126,
+        "confirmedOnlyLow": 0.6096657120978346,
         "confirmedOnlyHigh": 1
       }
     },
@@ -250,17 +250,17 @@
     },
     {
       "name": "ts/unused-file",
-      "confirmed": 121,
+      "confirmed": 118,
       "contradicted": 0,
       "unsure": 5,
-      "total": 126,
-      "precisionLower": 0.9603174603174603,
+      "total": 123,
+      "precisionLower": 0.959349593495935,
       "precisionUpper": 1,
       "precisionConfirmedOnly": 1,
       "wilson95": {
-        "lowerBoundLow": 0.9104643457790981,
-        "upperBoundHigh": 0.9999999999999998,
-        "confirmedOnlyLow": 0.9692293020525218,
+        "lowerBoundLow": 0.9083622660666856,
+        "upperBoundHigh": 0.9999999999999999,
+        "confirmedOnlyLow": 0.9684716609775057,
         "confirmedOnlyHigh": 1
       }
     },
@@ -284,17 +284,17 @@
   "perCorpus": [
     {
       "name": "commander.js",
-      "confirmed": 4,
+      "confirmed": 3,
       "contradicted": 0,
       "unsure": 0,
-      "total": 4,
+      "total": 3,
       "precisionLower": 1,
       "precisionUpper": 1,
       "precisionConfirmedOnly": 1,
       "wilson95": {
-        "lowerBoundLow": 0.5101091635454027,
+        "lowerBoundLow": 0.43850296824495455,
         "upperBoundHigh": 1,
-        "confirmedOnlyLow": 0.5101091635454027,
+        "confirmedOnlyLow": 0.43850296824495455,
         "confirmedOnlyHigh": 1
       }
     },
@@ -316,17 +316,17 @@
     },
     {
       "name": "fastify",
-      "confirmed": 22,
+      "confirmed": 19,
       "contradicted": 0,
       "unsure": 0,
-      "total": 22,
+      "total": 19,
       "precisionLower": 1,
       "precisionUpper": 1,
       "precisionConfirmedOnly": 1,
       "wilson95": {
-        "lowerBoundLow": 0.8513451253913791,
+        "lowerBoundLow": 0.8318207759473837,
         "upperBoundHigh": 1,
-        "confirmedOnlyLow": 0.8513451253913791,
+        "confirmedOnlyLow": 0.8318207759473837,
         "confirmedOnlyHigh": 1
       }
     },
@@ -367,17 +367,17 @@
     {
       "corpus": "commander.js",
       "ruleId": "ts/unused-file",
-      "confirmed": 4,
+      "confirmed": 3,
       "contradicted": 0,
       "unsure": 0,
-      "total": 4,
+      "total": 3,
       "precisionLower": 1,
       "precisionUpper": 1,
       "precisionConfirmedOnly": 1,
       "wilson95": {
-        "lowerBoundLow": 0.5101091635454027,
+        "lowerBoundLow": 0.43850296824495455,
         "upperBoundHigh": 1,
-        "confirmedOnlyLow": 0.5101091635454027,
+        "confirmedOnlyLow": 0.43850296824495455,
         "confirmedOnlyHigh": 1
       }
     },
@@ -418,34 +418,34 @@
     {
       "corpus": "fastify",
       "ruleId": "deps/unused-dependency",
-      "confirmed": 4,
+      "confirmed": 3,
       "contradicted": 0,
       "unsure": 0,
-      "total": 4,
+      "total": 3,
       "precisionLower": 1,
       "precisionUpper": 1,
       "precisionConfirmedOnly": 1,
       "wilson95": {
-        "lowerBoundLow": 0.5101091635454027,
+        "lowerBoundLow": 0.43850296824495455,
         "upperBoundHigh": 1,
-        "confirmedOnlyLow": 0.5101091635454027,
+        "confirmedOnlyLow": 0.43850296824495455,
         "confirmedOnlyHigh": 1
       }
     },
     {
       "corpus": "fastify",
       "ruleId": "ts/unused-file",
-      "confirmed": 18,
+      "confirmed": 16,
       "contradicted": 0,
       "unsure": 0,
-      "total": 18,
+      "total": 16,
       "precisionLower": 1,
       "precisionUpper": 1,
       "precisionConfirmedOnly": 1,
       "wilson95": {
-        "lowerBoundLow": 0.8241207763533425,
+        "lowerBoundLow": 0.8063923194655637,
         "upperBoundHigh": 1,
-        "confirmedOnlyLow": 0.8241207763533425,
+        "confirmedOnlyLow": 0.8063923194655637,
         "confirmedOnlyHigh": 1
       }
     },
@@ -4292,39 +4292,6 @@
     {
       "corpus": "fastify",
       "ruleId": "ts/unused-file",
-      "file": "test/bundler/esbuild/src/fail-plugin-version.js",
-      "line": 1,
-      "message": "File is never imported by any other scanned file.",
-      "evidence": [],
-      "symbol": null,
-      "verdict": "CONFIRMED",
-      "reason": "No import, require, reference or path mention of `test/bundler/esbuild/src/fail-plugin-version.js` outside the file itself"
-    },
-    {
-      "corpus": "fastify",
-      "ruleId": "ts/unused-file",
-      "file": "test/bundler/esbuild/src/index.js",
-      "line": 1,
-      "message": "File is never imported by any other scanned file.",
-      "evidence": [],
-      "symbol": null,
-      "verdict": "CONFIRMED",
-      "reason": "No import, require, reference or path mention of `test/bundler/esbuild/src/index.js` outside the file itself"
-    },
-    {
-      "corpus": "fastify",
-      "ruleId": "deps/unused-dependency",
-      "file": "test/bundler/webpack/package.json",
-      "line": 9,
-      "message": "Dependency `webpack-cli` is never imported, required or referenced by name in scripts of test/bundler/webpack.",
-      "evidence": [],
-      "symbol": "webpack-cli",
-      "verdict": "CONFIRMED",
-      "reason": "Name `webpack-cli` appears nowhere outside its `test/bundler/webpack/package.json` declaration"
-    },
-    {
-      "corpus": "fastify",
-      "ruleId": "ts/unused-file",
       "file": "test/types/content-type-parser.tst.ts",
       "line": 1,
       "message": "File is never imported by any other scanned file.",
@@ -4530,17 +4497,6 @@
       "symbol": null,
       "verdict": "CONFIRMED",
       "reason": "No import, require, reference or path mention of `tests/fixtures-extensions/pm-try-ts.ts` outside the file itself"
-    },
-    {
-      "corpus": "commander.js",
-      "ruleId": "ts/unused-file",
-      "file": "tests/fixtures-extensions/pm.js",
-      "line": 1,
-      "message": "File is never imported by any other scanned file.",
-      "evidence": [],
-      "symbol": null,
-      "verdict": "CONFIRMED",
-      "reason": "No import, require, reference or path mention of `tests/fixtures-extensions/pm.js` outside the file itself"
     }
   ]
 }
