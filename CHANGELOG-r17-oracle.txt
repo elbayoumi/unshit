@@ -1,0 +1,8 @@
+## [Unreleased]
+
+### Fixed
+- `benchmark/oracle`: removed the false assumption that `adapters/<name>/src/*` and `src/adapter/<name>/*` are the same module. Imports are attributed only to the file their specifier resolves to, so same-named but distinct files no longer produce false CONTRADICTED verdicts (`tests/oracle-r16.test.ts`).
+- `benchmark/oracle`: the report now says `UNSURE ->` instead of `UNSAFE ->`, labels verdict movement as a comparison with the previous run (including its `generatedAt`) rather than "this round", and keeps hand-written investigation notes accurate (`tests/oracle-r17.test.ts`).
+
+### Changed
+- `benchmark/oracle/results.json` and `docs/research/oracle-audit.md` regenerated: pooled C=205, D=1, U=59 of 265 (previous run C=206, D=7, U=54 of 267); precision lower 77.4%, upper 99.6%, confirmed-only 99.5%. The five removed contradictions were mirror-assumption artifacts, not detector bugs; two older unused-file findings are no longer emitted by the current detector.
