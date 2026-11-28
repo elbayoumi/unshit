@@ -7,8 +7,7 @@ import { DEFAULT_CONFIG } from '../src/config.js';
 import { runFix } from '../src/core/fixer.js';
 import { runScan } from '../src/core/scanner.js';
 import { collectPathLiteralRefTargets } from '../src/detectors/path-literals.js';
-import { planUnusedExportFixes } from '../src/core/fixers/unused-export.js';
-import type { DetectorContext, Finding } from '../src/contracts.js';
+import type { DetectorContext } from '../src/contracts.js';
 
 const EXPORT_RULES = new Set(['ts/unused-export', 'ts/unused-type-export']);
 
@@ -202,8 +201,70 @@ test('shared collectPathLiteralRefTargets drives both detectors identically', as
 });
 
 /* ------------------------------------------------------------------ *
+ * Module-loading syntax that `handleCallExpression`/`handleDynamicImport`
+ * already models precisely (`import(...)`, bare `require(...)`) must NOT
+ * trigger whole-file `*` protection; dead sibling exports stay reported.
+ * ------------------------------------------------------------------ */
+
+test('destructured require keeps precise member tracking; dead sibling still reported', async () => {
+  await withTempProject({
+    'package.json': JSON.stringify({ name: 'demo' }),
+    'src/cj.ts': 'export const used2 = 1;\nexport const deadTwo = 2;\n',
+    'src/index.ts': "const { used2 } = require('./cj.ts');\nexport function run() { return used2; }\n",
+  }, async (dir) => {
+    const hits = await exportHits(dir, 'src/cj.ts');
+    assert.ok(!hits.some((h) => h.includes('`used2`')), `used2 should be consumed: ${hits}`);
+    assert.ok(hits.some((h) => h.startsWith('ts/unused-export') && h.includes('`deadTwo`')), `deadTwo should be reported: ${hits}`);
+  });
+});
+
+test('require().member keeps precise member tracking; dead sibling still reported', async () => {
+  await withTempProject({
+    'package.json': JSON.stringify({ name: 'demo' }),
+    'src/lazy.ts': 'export const used = 1;\nexport const deadOne = 2;\n',
+    'src/index.ts': "export function run() { return require('./lazy.ts').used; }\n",
+  }, async (dir) => {
+    const hits = await exportHits(dir, 'src/lazy.ts');
+    assert.ok(!hits.some((h) => h.includes('`used`')), `used should be consumed: ${hits}`);
+    assert.ok(hits.some((h) => h.startsWith('ts/unused-export') && h.includes('`deadOne`')), `deadOne should be reported: ${hits}`);
+  });
+});
+
+test('await import() does not add whole-file protection; dead sibling still reported', async () => {
+  await withTempProject({
+    'package.json': JSON.stringify({ name: 'demo' }),
+    'src/lazy.ts': 'export const used = 1;\nexport const deadOne = 2;\n',
+    'src/index.ts': "export const r = await import('./lazy.ts').then((m) => m.used);\n",
+  }, async (dir) => {
+    const hits = await exportHits(dir, 'src/lazy.ts');
+    assert.ok(hits.some((h) => h.startsWith('ts/unused-export') && h.includes('`deadOne`')), `deadOne should be reported: ${hits}`);
+  });
+});
+
+test('non-module-loading call does NOT lose precision because my rule is excluded for import/require', async () => {
+  await withTempProject({
+    'package.json': JSON.stringify({ name: 'demo' }),
+    'src/cj.ts': 'export const used2 = 1;\nexport const deadTwo = 2;\n',
+    'src/lazy.ts': 'export const used = 1;\nexport const deadOne = 2;\n',
+    // reviewer repro (CommonJS-style): require + destructured require + require().member
+    'src/index.ts': [
+      "const { used2 } = require('./cj.ts');",
+      'export function run() { return used2 + require(\'./lazy.ts\').used; }',
+      '',
+    ].join('\n'),
+  }, async (dir) => {
+    const cj = await exportHits(dir, 'src/cj.ts');
+    const lazy = await exportHits(dir, 'src/lazy.ts');
+    assert.ok(cj.some((h) => h.includes('`deadTwo`')), `deadTwo: ${cj}`);
+    assert.ok(lazy.some((h) => h.includes('`deadOne`')), `deadOne: ${lazy}`);
+    assert.ok(!cj.some((h) => h.includes('`used2`')), `used2 consumed: ${cj}`);
+    assert.ok(!lazy.some((h) => h.includes('`used`')), `used consumed: ${lazy}`);
+  });
+});
+
+/* ------------------------------------------------------------------ *
  * Requirement 3: `unshit fix` can never remove or unexport a protected
- * export. Dry-run AND apply; forged findings included.
+ * export. Dry-run AND apply; fixer relies on no finding being emitted.
  * ------------------------------------------------------------------ */
 
 const protectedFixture = {
@@ -229,24 +290,10 @@ test('unshit fix (dry-run and --apply) never unexports or deletes anything in a 
   });
 });
 
-test('planUnusedExportFixes refuses even a forged unused-export finding for a protected file', async () => {
-  await withTempProject(protectedFixture, async (dir) => {
-    const scan = await runScan(dir, DEFAULT_CONFIG, [], { noCache: true });
-    const file = scan.files.find((f) => f.relPath === 'src/worker.ts')!;
-    // Populate the shared protection registry exactly as scanning does.
-    const ctx: DetectorContext = { rootDir: scan.rootDir, config: scan.config, files: scan.files, manifests: scan.manifests };
-    collectPathLiteralRefTargets(ctx);
-    const forged: Finding = {
-      ruleId: 'ts/unused-export', category: 'dead-code', tier: 'structural', severity: 'info',
-      fixability: 'unsafe', confidence: 0.9, file: 'src/worker.ts', span: { line: 2, column: 14 },
-      message: 'Exported symbol `named` has zero references; safe to delete.', evidence: 'export ... named',
-    };
-    const plan = planUnusedExportFixes(file, [forged]);
-    assert.deepEqual(plan.patches, []);
-    assert.equal(plan.skipped.length, 1);
-    assert.match(plan.skipped[0]!.reason, /path literal/);
-  });
-});
+// Requirement 3 note: `src/core/fixers/unused-export.ts` is intentionally NOT
+// hardened with extra state. The fixer only acts on findings from the current
+// scan, and no finding is emitted for protected files, so there is nothing to
+// act on; `fix --apply` (and dry-run) leave a protected file untouched.
 
 test('fix still unexports inside a non-protected file (protection is not blanket)', async () => {
   await withTempProject({

@@ -4,7 +4,8 @@ import type { Detector, DetectorContext, FileEntry, Finding } from '../contracts
 import { buildImportGraph, createTsSpecResolver } from '../core/import-graph.js';
 import { entryPointFileSet } from './dead-exports.js';
 import { collectModuleSpecs, safeReadText } from './deps-shared.js';
-import { basenameOf, collectPathLiteralRefTargets, posixDirname, resolveExactRef } from './path-literals.js';
+import { collectPathLiteralRefTargets, resolveExactRef } from './path-literals.js';
+import { basenameOf, directoryOf as posixDirname } from '../core/project-paths.js';
 
 const TS_LIKE = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs']);
 const CODE_REF_LIKE = new Set([...TS_LIKE, '.mts', '.cts']);

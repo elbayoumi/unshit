@@ -3,7 +3,6 @@ import type { FileEntry, Finding, Patch, TextEdit } from '../../contracts.js';
 import type { FixSkip } from './skip.js';
 import { skipCollector } from './skip.js';
 import { hasNoUnusedLocals } from './no-unused-locals.js';
-import { isPathLiteralLoadTarget } from '../../detectors/path-literals.js';
 
 const RULES = new Set(['ts/unused-export', 'ts/unused-type-export']);
 
@@ -269,19 +268,6 @@ function pruneProtectedCandidates(
 export function planUnusedExportFixes(file: FileEntry, findings: Finding[]): UnusedExportPlan {
   const { skipped, skip } = skipCollector(file.relPath);
   if (findings.length === 0) return { patches: [], skipped };
-
-  // Defense in depth for `unshit fix`: a scanned file handed by an explicit
-  // relative code-path literal to a call has consumers static analysis cannot
-  // see. The unused-export rule emits no finding for it, and even a stale or
-  // externally supplied finding must never cause a patch that removes or
-  // un-exports anything in such a file. (The fixer already never deletes a
-  // declaration; it only strips `export`, which is likewise refused here.)
-  if (isPathLiteralLoadTarget(file)) {
-    for (const finding of findings) {
-      skip(finding, 'file is handed to a runtime/loader by explicit relative path literal; exports are not asserted dead');
-    }
-    return { patches: [], skipped };
-  }
 
   const sf = file.sourceFile;
   const isDeclarationFile = /\.d\.[cm]?ts$/.test(file.relPath);

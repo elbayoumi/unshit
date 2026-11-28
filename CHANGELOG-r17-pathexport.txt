@@ -5,16 +5,22 @@ unshit r17 track "pathexport" — changelog fragment
 ### Fixed
 
 - `ts/unused-export` no longer reports a false positive for a scanned source
-  file that is handed by an explicit relative code-path string literal passed
-  to a call, because a runtime/loader consuming that module by path has
-  consumers static analysis cannot see. This covers the default export and
-  every named/type export (see "Rule" below). The motivating case: hono
-  `runtime-tests/workerd/index.test.ts` calls
+  file handed to a runtime/loader by an explicit relative code-path string
+  literal passed to a call, because such a consumer is invisible to static
+  analysis. This covers the default export and every named/type export (see
+  "Rule"). Motivating case: hono `runtime-tests/workerd/index.test.ts` calls
   `unstable_dev('./runtime-tests/workerd/index.ts', ...)`, which previously
   made `ts/unused-export` report `Default export \`default\` is never imported
   by any other file.` for `runtime-tests/workerd/index.ts`; a second identical
   case in hono `adapters/cloudflare-workers/test/websocket.test.ts` calling
   `unstable_dev('./test/worker.ts', ...)` is also no longer reported.
+- PRECISION KEPT (no regression): module-loading syntax that
+  `handleCallExpression`/`handleDynamicImport` already models — `import(...)`
+  and bare `require(...)` — does NOT trigger whole-file `*` protection for
+  exports. Destructured `require` (`const { x } = require('./x.ts')`),
+  `require('./x.ts').member`, `await import(...)`, `.then`, etc. keep their
+  existing precise member tracking; dead sibling exports are still reported.
+  (`ts/unused-file` is unaffected and may keep counting `import`/`require`.)
 
 ### Rule (soundest conservative choice)
 
@@ -25,141 +31,105 @@ it is asserted dead — iff ALL of the following hold:
   or a no-substitution template) that is an argument to a call expression; a
   literal merely assigned to a variable, used in any other non-call position,
   or a computed/non-literal argument is ignored;
-- the string is NOT a template with `${...}` substitution (not statically
-  known); 
+- the string is NOT a template with `${...}` substitution;
 - the string is an explicit relative path: starts with `./` or `../`, no bare
   specifier, no absolute path, no `#`, no protocol; it carries a JS/TS code
   extension (`.ts .tsx .js .jsx .mjs .cjs .mts .cts`, case-insensitive);
-- it resolves EXACTLY to a scanned file: strip a trailing query, join onto
-  the referencing file's directory, normalize `.`/`..`, require a member of
-  the scanned-file set; on failure retry once from the nearest enclosing
-  package root (or scan root); no substring/glob/basename-only/extension-
-  adding matching; an unresolved path protects nothing;
-- the referencing file is a scanned TS/JS source (`.ts .tsx .js .jsx .mjs
-  .cjs .mts .cts`).
+- it resolves EXACTLY to a scanned file (strip trailing query, join referencing
+  dir, normalize `.`/`..`, require scanned-set membership; retry once from
+  nearest package root / scan root; no substring/glob/basename-only matching;
+  unresolved path protects nothing);
+- the referencing file is a scanned TS/JS source;
+- the call is NOT itself `import(...)` or bare `require(...)` for the
+  EXPORT-side protection (those are tracked precisely already); `ts/unused-
+  file` counts every call.
 
-Scope: ALL exports are protected, not only `default`. When a runtime/loader
-loads a module by path we cannot tell which exports it reads; e.g. a
-Cloudflare worker's `default` handler plus named `fetch`/`scheduled`/`queue`,
-test runners reading `test`, harnesses importing then reading arbitrary
-names. Conservatively consuming `*` (every export) is the sound choice. (The
-detector already exempts unresolvable/ambiguous cases and conventional
-framework entry files independently.)
+Scope: ALL exports protected, not only `default`. When a runtime/loader loads
+a module by path we cannot tell which exports it reads (workerd `default` +
+named `fetch`/`scheduled`/`queue`; test runners `test`; harnesses arbitrary).
+Both `ts/unused-export` and `ts/unused-type-export` protected.
 
-Remaining documented limits (over-protection in the safe direction, never a
-false "dead"):
-- NOT every path literal is a load. `console.log('./x.ts')`,
-  `console.error`, `fs.readFileSync('./x.ts', ...)`, `readFileSync`,
-  `fs.readFile`, `path.join`, `path.resolve`, `path.dirname`, `path.basename`,
-  test-fixture strings, and any other call argument that merely HAPPENS to
-  match the shape also count; the callee is not inspected. A matching string
-  is not proof a runtime loads the file. Requirement-named examples verified
-  empirically; see `path-literals.ts`.
-- `path.join('./a', './x.ts')` can resolve `./x.ts` against the referencing
-  directory even when the joined value would live elsewhere; both matches are
-  protected.
-- Paths built dynamically, passed through variables, computed, or pointing at
-  files outside the scanned set are invisible; extensionless references do
-  not match; `CODE_PATH_REF_RE` excludes quotes/newlines; non-TS/JS sources
-  are not scanned for literals. There is no control-flow analysis of whether
-  the call is reached.
-- Protection covers the file; it cannot see which exports a runtime would
-  read, hence protecting everything. `ts/unused-type-export` is protected on
-  the same basis.
-- A no-substitution template (`` `./x.ts` ``) counts; a substitution template
-  does not. 
+Remaining documented limits (over-protection in safe direction; never false
+"dead"; full text in `path-literals.ts`, <=15-line header): NOT every path
+literal is a load — `console.log`, `fs.readFileSync`, `path.join`,
+`path.resolve`, `readFileSync`, test-fixture strings, any other matching
+argument count; callee not inspected; `path.join` combined matches; dynamic/
+variable-passed/computed/unscanned-outside paths invisible; extensionless no;
+no control-flow reachability; protects file, can't see which exports read.
+A no-substitution template counts; a `${}` substitution template does not.
 
 ### Architecture
 
-- ONE shared implementation. `collectPathLiteralRefTargets` (and its exact
-  resolution helpers `resolveExactRef`, `posixDirname`, `posixJoinRel`,
-  `basenameOf`, package-root discovery) moved VERBATIM out of
-  `src/detectors/unused-file.ts` into a new module
-  `src/detectors/path-literals.ts`. `ts/unused-file` imports it and is
-  UNCHANGED in behaviour (measured: identical `ts/unused-file` counts on all
-  corpora below; existing unused-file tests unchanged). `ts/unused-export`
-  (and `ts/unused-type-export`) uses the same collector via
-  `src/detectors/dead-exports/handlers.ts`, consuming `*`. The protected
-  extension sets / regexes at the top of `unused-file.ts` are untouched.
-- `src/detectors/dead-exports/analysis.ts` and `src/walker.ts` not modified.
+- ONE shared implementation, ONE shared walker + resolver. `path-literals.ts`
+  (new) holds `CODE_PATH_REF_RE`, `CODE_REF_LIKE`, `resolveExactRef`,
+  `posixJoinRel`, package-root discovery, `collectPathLiteralRefs`
+  (walker+resolver, memoized per ctx, tags `isModuleLoading`), and
+  `collectPathLiteralRefTargets` (verbatim `ts/unused-file` set incl.
+  `import`/`require`) + `collectNonModuleLoadingPathTargets` (export side,
+  "let the export side select literals from other callees"). Reuses
+  `src/core/project-paths.ts` `basenameOf`/`directoryOf`. `ts/unused-file`
+  imports the shared `collectPathLiteralRefTargets`; behaviour UNCHANGED
+  (measured identical `ts/unused-file` counts; existing tests untouched;
+  protected extension sets/regexes at top of `unused-file.ts` byte-identical).
+  `ts/unused-export` uses `collectNonModuleLoadingPathTargets` via
+  `src/detectors/dead-exports/handlers.ts`, consuming `*`. The pre-existing
+  exclusion of `import`/`require` in `handleCallExpression` runs too.
+- `src/detectors/dead-exports/analysis.ts`, `src/walker.ts` not modified.
 
 ### `unshit fix` safety (can never remove or unexport a protected file)
 
 - No `ts/unused-export` / `ts/unused-type-export` finding is emitted for a
-  protected file, so `unshit fix` has nothing to act on.
-- `ts/unused-file` uses the same shared collector, so a protected file is
-  never flagged for deletion either.
-- Defense in depth in `src/core/fixers/unused-export.ts`
-  (`planUnusedExportFixes`): even a stale or externally supplied finding for
-  a protected file produces NO patch; it is reported as skipped. The fixer
-  already never deletes a declaration (only strips `export`, which it still
-  refuses for default exports); a protected file is also refused. The shared
-  module keeps a fix-time registry (`isPathLiteralLoadTarget`) of absolute
-  paths that are path-literal load targets.
-- `unshit fix` remains dry-run by default; scanning stays read-only.
+  protected file, so `unshit fix` has nothing to act on; `ts/unused-file`
+  shares protection, so a protected file isn't deleted either. The fixer only
+  acts on findings from the current scan.
+- `src/core/fixers/unused-export.ts` is UNCHANGED from `main`. No global
+  side table / registry; no extra guard. (fixer already never deletes a
+  declaration; only strips `export`; still refuses defaults; dry-run default;
+  `--swarm`/`--ai` only `fixability==='ai'`.)
 
 ### Tests
 
-`tests/unused-export-pathexport-r17.test.ts` (new). Positive case (hono-like
-`unstable_dev('./runtime-tests/workerd/index.ts', ...)`; relative and
-parent-relative resolution; nothing in the protected file reported, incl.
-named + type exports). Negative cases: non-literal argument (identifier /
-expression / computed template), template `${}` substitution, literal only
-assigned to a variable, unresolved path, string without `./`/`../` prefix,
-extensionless `./` string, ordinary unused default export still reported.
-Shared-implementation test; `unshit fix` dry-run AND `--apply` never
-unexports/deletes protected file; forged finding refused; non-protected
-independent dead export still fixed.
+`tests/unused-export-pathexport-r17.test.ts` (new). Positive (hono-like
+`unstable_dev('./runtime-tests/workerd/index.ts')`, `./`, `../`; default +
+named + type not reported). Negatives: non-literal (identifier / expression /
+computed template), `${}` substitution, literal only assigned to a variable,
+unresolved path, no `./`/`../`, extensionless, ordinary unused default.
+Shared-implementation test. Precision regression (defect-1): destructured
+require, `require().member`, `await import()`, combined reviewer repro — dead
+siblings still reported; not `import`/`require`. `unshit fix` dry-run AND
+`--apply` never unexports/deletes protected file; non-protected independent
+dead export still fixed. No test from `main` deleted or weakened.
 
 ### Measured before/after (no fabricated numbers)
 
-Method: `pnpm run build`, then for each public corpus COPY a fresh copy to a
-temp dir and run
-`runScan(<copy>, DEFAULT_CONFIG, [], { noCache: true })`, counting findings
-per `ruleId`, and diffing `(ruleId,file,line,column,message)` before vs
-after. Corpora read-only; no cache written; no network.
+`pnpm run build`; fresh `cp -R` per corpus to temp; `runScan(copy,
+DEFAULT_CONFIG, [], { noCache: true })`; count/diff `(ruleId,file,line,
+column,message)`. Read-only; no cache; no network. Corpus
+`/Volumes/data/projects/unshit-bench/corpus`. "before"=baseline `main`;
+"after"=this change. `ts/unused-file` shown unchanged.
 
-Corpora: /Volumes/data/projects/unshit-bench/corpus/{hono,zod,execa,fastify,
-commander.js}. "before" = built at baseline; "after" = this change.
+Totals + `ts/unused-export`/`ts/unused-type-export`/`ts/unused-file`
+(`before -> after`):
 
-Totals and per-rule (`before -> after`); `ts/unused-file` shown to confirm
-unused-file unchanged; total findings per project:
-
-hono (427 files): total 640 -> 638
-  ts/unused-export 18 -> 16 ; ts/unused-type-export 36 -> 36 ; ts/unused-file
-  1 -> 1 ; all other rules unchanged.
-  REMOVED (2), both false positives (explicit relative path literal to a
-  call; default export consumed by an invisible runtime):
+hono (427f): total 640->638 ; ts/unused-export 18->16 ; ts/unused-type-export
+  36->36 ; ts/unused-file 1->1 ; all other rules unchanged. REMOVED (2, both
+  false positives; default consumed by invisible loader):
    - ts/unused-export adapters/cloudflare-workers/test/worker.ts:15:1
-     "Default export `default` is never imported by any other file."
-     because adapters/cloudflare-workers/test/websocket.test.ts:8 calls
-     unstable_dev('./test/worker.ts', ...) (Cloudflare workerd loads it).
+     (unstable_dev('./test/worker.ts',...) in websocket.test.ts:8)
    - ts/unused-export runtime-tests/workerd/index.ts:18:1
-     "Default export `default` is never imported by any other file."
-     because runtime-tests/workerd/index.test.ts calls
-     unstable_dev('./runtime-tests/workerd/index.ts', ...) (workerd loads it).
-  No finding added; no other rule changed.
+     (unstable_dev('./runtime-tests/workerd/index.ts',...) in index.test.ts)
+  nothing added.
 
-zod (468 files): total 1486 -> 1486 ; ts/unused-export 33 -> 33 ;
-  ts/unused-type-export 34 -> 34 ; ts/unused-file 101 -> 101 ; nothing
-  removed or added.
-
-execa (454 files): total 32 -> 32 ; ts/unused-export 0 -> 0 ;
-  ts/unused-type-export 0 -> 0 ; ts/unused-file 2 -> 2 ; nothing removed or
-  added.
-
-fastify (298 files): total 62 -> 62 ; ts/unused-export 0 -> 0 ;
-  ts/unused-type-export 0 -> 0 ; ts/unused-file 18 -> 18 ; nothing removed or
-  added.
-
-commander.js (161 files): total 15 -> 15 ; ts/unused-export 0 -> 0 ;
-  ts/unused-type-export 0 -> 0 ; ts/unused-file 4 -> 4 ; nothing removed or
-  added.
+zod (468f): 1486->1486 ; 33->33 ; 34->34 ; 101->101 ; nothing removed/added.
+execa (454f): 32->32 ; 0->0 ; 0->0 ; 2->2 ; nothing removed/added.
+fastify (298f): 62->62 ; 0->0 ; 0->0 ; 18->18 ; nothing removed/added.
+commander.js (161f): 15->15 ; 0->0 ; 0->0 ; 4->4 ; nothing removed/added.
 
 ### Verification
 
 `pnpm install --frozen-lockfile`; `pnpm run typecheck`; `pnpm test`
-(399 -> 413 tests, all pass); `pnpm run build`;
-`node benchmark/frozen/run.mjs` -> RESULT: PASS;
-`node bin/unshit.js scan .` -> score 100/100, no findings in changed files;
-`unshit fix` dry-run and `--apply` leave protected files untouched.
+(->416, all pass); `pnpm run build`; `node benchmark/frozen/run.mjs` ->
+RESULT: PASS; `node bin/unshit.js scan .` -> 100/100, no findings in changed
+files; `unshit fix` dry-run & `--apply` leave protected files untouched;
+hono before/after re-run confirms the two default-export removals remain;
+reviewer require-repro matches `main`. Only typescript dep; nothing added.
