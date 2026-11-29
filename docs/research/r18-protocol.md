@@ -143,3 +143,17 @@ Seen at this point: exit codes, stderr, timings and per-type finding counts.
     intervals. A replicate in which a needed stratum has no decided item is skipped.
   - The second judge repeats 20% of each rule's sample, rounded up, drawn with the same
     seed (`--draw-second`).
+
+### Note added 2026-11-29: first judge run rejected, judge isolation
+
+- Route: judge runs from the CLI were refused by the provider's free-tier limit, so the user runs
+  them in the OpenCode desktop app (2.4.2, model `hy4-flash-free`).
+- The first zustand run is rejected and enters no number. The session's only user message was the
+  project path, without the judge prompt. The judge then read files outside the project, including
+  the head of `sample/key.json`, which showed the stratum of all 12 claims before it wrote its
+  verdicts. The file is kept as `judging/rejected/j-zustand.app-run1-saw-key.verdicts.json`.
+- From now on a judge works on a copy of the project in a neutral directory outside the benchmark
+  tree, with its items and prompt inside `.r18-judge/`. Every session's tool calls are audited
+  before its verdicts count; a session that reads the key, the sample, raw tool output, other
+  verdicts or anything about the tools is rejected. The 12 zustand claims are judged again in a
+  new session.
