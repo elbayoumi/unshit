@@ -47,7 +47,7 @@ async function checkPhpSyntax(absPath, relPath) {
     return null;
   } catch (err) {
     if (err && err.code === 'ENOENT') return null;
-    const output = String(err?.stdout || err?.stderr || err?.message || 'PHP syntax error').trim();
+    const output = [err?.stderr, err?.stdout, err?.message].filter(Boolean).join('\\n').trim() || 'PHP syntax error';
     const lineMatch = /on line (\\d+)/i.exec(output);
     const line = lineMatch ? Math.max(1, Number(lineMatch[1])) : 1;
     return {
