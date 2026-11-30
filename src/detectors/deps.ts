@@ -6,6 +6,7 @@ import {
   isBareSpec, isCommonTooling, isConfigFileNamed, keyLine, packageName,
   readJson, safeReadText, safeReaddirNames, scriptsReference,
 } from './deps-shared.js';
+import { peerCredited } from './deps-peers.js';
 
 /* ------------------------------------------------------------------ *
  * Package.json top-level config keys
@@ -164,7 +165,25 @@ export const unusedDependencyDetector: Detector = {
         if (referencedElsewhere(name)) continue;
         unusedRuntime.add(name);
       }
-      addUnusedTypes(deps, unusedRuntime, used);
+      // A dependency that a used dependency needs as a peer is in use. Repeat
+      // until stable: crediting one package can make its own peers needed.
+      // A package credited only as a peer is not used by this package's own
+      // code, so its @types package still counts as unused (unless that is a
+      // peer too, which the second pass credits).
+      const peerOnly = new Set<string>();
+      const creditPeers = (): void => {
+        for (;;) {
+          const providers = [...deps.keys()].filter((n) => !unusedRuntime.has(n));
+          const credited = peerCredited({ rootDir: ctx.rootDir, pkgDirAbs, files }, providers, new Set(unusedRuntime));
+          if (credited.size === 0) return;
+          for (const name of credited) { unusedRuntime.delete(name); peerOnly.add(name); }
+        }
+      };
+      creditPeers();
+      const typesUnused = new Set([...unusedRuntime, ...peerOnly]);
+      addUnusedTypes(deps, typesUnused, used);
+      for (const name of typesUnused) if (name.startsWith('@types/') && !peerOnly.has(name)) unusedRuntime.add(name);
+      creditPeers();
       return unusedRuntime;
     };
     const findings: Finding[] = [];
