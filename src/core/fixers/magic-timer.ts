@@ -1,5 +1,6 @@
 import ts from 'typescript';
 import type { FileEntry, Finding, Patch, TextEdit } from '../../contracts.js';
+import { createSourceFileForEntry } from '../../walker.js';
 import type { FixSkip } from './skip.js';
 import { skipCollector } from './skip.js';
 
@@ -129,7 +130,7 @@ export function planMagicTimerFixes(file: FileEntry, findings: Finding[]): Timer
   const { skipped, skip } = skipCollector(file.relPath);
   if (findings.length === 0) return { patches: [], skipped };
 
-  const sf = file.sourceFile;
+  const sf = file.sourceFile ?? createSourceFileForEntry(file);
   if (!sf) {
     for (const finding of findings) skip(finding, 'no TypeScript AST available for this file');
     return { patches: [], skipped };

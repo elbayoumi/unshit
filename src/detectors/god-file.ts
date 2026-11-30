@@ -1,4 +1,5 @@
 import type { Detector, DetectorContext, Finding } from '../contracts.js';
+import { COMPONENT_EXTS, componentScriptLineCount } from '../core/component-script.js';
 
 const HOOK_RE = /\buse(State|Effect|Memo|Callback|Ref|Reducer|Context|LayoutEffect)\s*\(/g;
 const POLYGLOT_CODE_EXTS = new Set(['.rs', '.dart', '.py']);
@@ -20,7 +21,8 @@ export const godFileDetector: Detector = {
       if ((!file.sourceFile && !POLYGLOT_CODE_EXTS.has(file.ext)) || TEST_FILE_RE.test(file.relPath) || GENERATED_SUFFIX_RE.test(file.relPath)) {
         continue;
       }
-      const lineCount = file.lines.length;
+      // Components are judged on their script logic; template and style markup do not count.
+      const lineCount = COMPONENT_EXTS.has(file.ext) ? componentScriptLineCount(file.content) : file.lines.length;
       const hookMatches = file.sourceFile ? file.content.match(HOOK_RE) : null;
       const hookCount = hookMatches ? hookMatches.length : 0;
 
@@ -36,7 +38,7 @@ export const godFileDetector: Detector = {
           confidence: 0.9,
           file: file.relPath,
           span: { line: 1, column: 1 },
-          message: `Oversized module (${lineCount} lines${hookCount ? `, ${hookCount} hooks` : ''}; limits: ${lineLimit} lines / ${godFileMaxHooks} hooks). Split by domain.`,
+          message: `Oversized module (${lineCount} ${COMPONENT_EXTS.has(file.ext) ? 'script ' : ''}lines${hookCount ? `, ${hookCount} hooks` : ''}; limits: ${lineLimit} lines / ${godFileMaxHooks} hooks). Split by domain.`,
           evidence: `${lineCount} LOC${hookCount ? `, ${hookCount} React hooks` : ''}`,
         });
       }

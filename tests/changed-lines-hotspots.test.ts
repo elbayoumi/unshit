@@ -63,7 +63,7 @@ const EMPTY_BASELINE: BaselineSnapshot = {
     totalLines: 0,
     totalFindings: 0,
     byCategory: {
-      css: 0, types: 0, i18n: 0, architecture: 0, slop: 0, duplication: 0, 'dead-code': 0,
+      css: 0, types: 0, i18n: 0, architecture: 0, slop: 0, duplication: 0, 'dead-code': 0, performance: 0,
     },
     bySeverity: { error: 0, warn: 0, info: 0 },
   },

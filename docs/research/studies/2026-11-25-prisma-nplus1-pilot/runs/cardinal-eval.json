@@ -1,0 +1,128 @@
+{
+  "tool": "cardinal",
+  "version": 1,
+  "summary": {
+    "problems": 9,
+    "errors": 8
+  },
+  "findings": [
+    {
+      "ruleId": "n-plus-one",
+      "severity": "error",
+      "file": "eval/ambiguous.ts",
+      "line": 11,
+      "column": 24,
+      "message": "Query on \"user\" runs inside a loop (N+1). Batch it into a single query (e.g. a WHERE ... IN / findMany).",
+      "docsUrl": "https://github.com/AnujChhikara/cardinal#n-plus-one",
+      "explanation": {
+        "why": "A query awaited inside a loop runs once per iteration — 1 + N round trips to the database. The cost grows with the loop, so a set that is small today can dominate latency as the data grows.",
+        "fix": "Hoist the query out of the loop: collect the keys, run one batched query (a WHERE ... IN / Prisma findMany with an `in` filter, or an ORM include/join), then group the rows in memory."
+      }
+    },
+    {
+      "ruleId": "unbounded-read",
+      "severity": "warning",
+      "file": "eval/hard-negatives.ts",
+      "line": 55,
+      "column": 10,
+      "message": "Read on \"user\" has no filter and no limit — this may scan the whole table. Add a WHERE/where or a LIMIT/take.",
+      "docsUrl": "https://github.com/AnujChhikara/cardinal#unbounded-read",
+      "explanation": {
+        "why": "A read with no WHERE filter and no LIMIT can scan and return the entire table. The result set — and the memory and latency it costs — grows without bound as the table grows.",
+        "fix": "Add a selective WHERE/where filter, or cap the result with LIMIT/take (with cursor/offset pagination if you need more than one page)."
+      }
+    },
+    {
+      "ruleId": "n-plus-one",
+      "severity": "error",
+      "file": "eval/positives.ts",
+      "line": 12,
+      "column": 24,
+      "message": "Query on \"user\" runs inside a loop (N+1). Batch it into a single query (e.g. a WHERE ... IN / findMany).",
+      "docsUrl": "https://github.com/AnujChhikara/cardinal#n-plus-one",
+      "explanation": {
+        "why": "A query awaited inside a loop runs once per iteration — 1 + N round trips to the database. The cost grows with the loop, so a set that is small today can dominate latency as the data grows.",
+        "fix": "Hoist the query out of the loop: collect the keys, run one batched query (a WHERE ... IN / Prisma findMany with an `in` filter, or an ORM include/join), then group the rows in memory."
+      }
+    },
+    {
+      "ruleId": "n-plus-one",
+      "severity": "error",
+      "file": "eval/positives.ts",
+      "line": 22,
+      "column": 21,
+      "message": "Query on \"post\" runs inside a loop (N+1). Batch it into a single query (e.g. a WHERE ... IN / findMany).",
+      "docsUrl": "https://github.com/AnujChhikara/cardinal#n-plus-one",
+      "explanation": {
+        "why": "A query awaited inside a loop runs once per iteration — 1 + N round trips to the database. The cost grows with the loop, so a set that is small today can dominate latency as the data grows.",
+        "fix": "Hoist the query out of the loop: collect the keys, run one batched query (a WHERE ... IN / Prisma findMany with an `in` filter, or an ORM include/join), then group the rows in memory."
+      }
+    },
+    {
+      "ruleId": "n-plus-one",
+      "severity": "error",
+      "file": "eval/positives.ts",
+      "line": 32,
+      "column": 20,
+      "message": "Query on \"order\" runs inside a loop (N+1). Batch it into a single query (e.g. a WHERE ... IN / findMany).",
+      "docsUrl": "https://github.com/AnujChhikara/cardinal#n-plus-one",
+      "explanation": {
+        "why": "A query awaited inside a loop runs once per iteration — 1 + N round trips to the database. The cost grows with the loop, so a set that is small today can dominate latency as the data grows.",
+        "fix": "Hoist the query out of the loop: collect the keys, run one batched query (a WHERE ... IN / Prisma findMany with an `in` filter, or an ORM include/join), then group the rows in memory."
+      }
+    },
+    {
+      "ruleId": "n-plus-one",
+      "severity": "error",
+      "file": "eval/positives.ts",
+      "line": 40,
+      "column": 25,
+      "message": "Query on \"user\" runs inside a loop (N+1). Batch it into a single query (e.g. a WHERE ... IN / findMany).",
+      "docsUrl": "https://github.com/AnujChhikara/cardinal#n-plus-one",
+      "explanation": {
+        "why": "A query awaited inside a loop runs once per iteration — 1 + N round trips to the database. The cost grows with the loop, so a set that is small today can dominate latency as the data grows.",
+        "fix": "Hoist the query out of the loop: collect the keys, run one batched query (a WHERE ... IN / Prisma findMany with an `in` filter, or an ORM include/join), then group the rows in memory."
+      }
+    },
+    {
+      "ruleId": "n-plus-one",
+      "severity": "error",
+      "file": "eval/positives.ts",
+      "line": 48,
+      "column": 24,
+      "message": "Query on \"profile\" runs inside a loop (N+1). Batch it into a single query (e.g. a WHERE ... IN / findMany).",
+      "docsUrl": "https://github.com/AnujChhikara/cardinal#n-plus-one",
+      "explanation": {
+        "why": "A query awaited inside a loop runs once per iteration — 1 + N round trips to the database. The cost grows with the loop, so a set that is small today can dominate latency as the data grows.",
+        "fix": "Hoist the query out of the loop: collect the keys, run one batched query (a WHERE ... IN / Prisma findMany with an `in` filter, or an ORM include/join), then group the rows in memory."
+      }
+    },
+    {
+      "ruleId": "n-plus-one",
+      "severity": "error",
+      "file": "eval/positives.ts",
+      "line": 70,
+      "column": 22,
+      "message": "Query on \"user\" runs inside a loop (N+1). Batch it into a single query (e.g. a WHERE ... IN / findMany).",
+      "docsUrl": "https://github.com/AnujChhikara/cardinal#n-plus-one",
+      "explanation": {
+        "why": "A query awaited inside a loop runs once per iteration — 1 + N round trips to the database. The cost grows with the loop, so a set that is small today can dominate latency as the data grows.",
+        "fix": "Hoist the query out of the loop: collect the keys, run one batched query (a WHERE ... IN / Prisma findMany with an `in` filter, or an ORM include/join), then group the rows in memory."
+      }
+    },
+    {
+      "ruleId": "n-plus-one",
+      "severity": "error",
+      "file": "eval/positives.ts",
+      "line": 81,
+      "column": 20,
+      "message": "Query on \"task\" runs inside a loop (N+1). Batch it into a single query (e.g. a WHERE ... IN / findMany).",
+      "docsUrl": "https://github.com/AnujChhikara/cardinal#n-plus-one",
+      "explanation": {
+        "why": "A query awaited inside a loop runs once per iteration — 1 + N round trips to the database. The cost grows with the loop, so a set that is small today can dominate latency as the data grows.",
+        "fix": "Hoist the query out of the loop: collect the keys, run one batched query (a WHERE ... IN / Prisma findMany with an `in` filter, or an ORM include/join), then group the rows in memory."
+      }
+    }
+  ]
+}
+EXIT:1

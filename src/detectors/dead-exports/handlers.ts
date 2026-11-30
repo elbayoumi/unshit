@@ -46,6 +46,7 @@ export interface AnalysisState {
 import ts from 'typescript';
 import type { DetectorContext, FileEntry } from '../../contracts.js';
 import { createTsSpecResolver } from '../../core/import-graph.js';
+import { runtimeSiblingsOf } from '../../core/declaration-file.js';
 import { posixJoin } from './utils.js';
 import { leftmost, isDeclarationName } from './utils.js';
 import { STAR, ASSET_SPEC_RE, FRAMEWORK_EXPORTS } from './utils.js';
@@ -346,4 +347,5 @@ export function consume(state: AnalysisState, file: string, name: string): void 
   if (set.has(name)) return;
   set.add(name);
   state.queue.push([file, name]);
+  for (const sibling of runtimeSiblingsOf(file, state.fileSet)) consume(state, sibling, name);
 }

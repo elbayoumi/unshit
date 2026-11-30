@@ -3,6 +3,8 @@
 Every benchmark that backs a number in `docs/research/`. One section per benchmark:
 purpose, exact command, prerequisites, outputs, measured runtime and the research doc it feeds.
 
+Use the [development round protocol](../docs/ROUND_PROTOCOL.md) to plan a comparison, freeze its evaluation inputs, and record the decision.
+
 ## Prerequisites (apply to every benchmark)
 
 - **Node >= 22** (measured with Node `v26.7.0`, `darwin/arm64`, Apple M5 Pro, 15 cores — a

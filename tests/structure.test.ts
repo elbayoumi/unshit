@@ -415,9 +415,10 @@ test('jsconfig @/ alias resolves into resources/js and asset specifiers are not 
         manifests: scan.manifests,
       };
       const graph = buildImportGraph(ctx);
-      assert.deepEqual(graph.outgoingOf('resources/js/app.js'), ['resources/js/pages/label.js']);
-      assert.equal(graph.stats.internalSpecs, 1);
-      assert.equal(graph.stats.resolved, 1);
+      // .vue is in the default include, so the component import resolves too.
+      assert.deepEqual(graph.outgoingOf('resources/js/app.js'), ['resources/js/Foo.vue', 'resources/js/pages/label.js']);
+      assert.equal(graph.stats.internalSpecs, 2);
+      assert.equal(graph.stats.resolved, 2);
       assert.equal(computeStructureVerdict(ctx, scan.findings).graph.resolvedRatio, 1);
     },
   );

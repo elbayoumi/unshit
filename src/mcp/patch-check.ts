@@ -1,11 +1,13 @@
 import { readFile } from 'node:fs/promises';
 import { extname, resolve } from 'node:path';
-import ts from 'typescript';
 import { loadConfig } from '../config.js';
 import type { DetectorContext, FileEntry, Finding, UnshitConfig } from '../contracts.js';
+import { isCacheableDetector } from '../core/cache.js';
 import { findingFingerprint, isWaived } from '../core/finding-utils.js';
 import { BUILTIN_DETECTORS } from '../detectors/index.js';
-import { collectWorkspace } from '../walker.js';
+import { collectWorkspace, collectWorkspacePaths, createSourceFileForEntry } from '../walker.js';
+
+const CROSS_FILE_PATCH_LIMIT = 1500;
 
 type PatchCheckInput = {
   /** File the proposed edit concerns (diff mode: defaults to the diff's `+++` path). */
@@ -37,15 +39,7 @@ interface DiffSection {
   hunks: DiffHunk[];
 }
 
-const TS_EXTS = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']);
 const HUNK_RE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
-
-function scriptKindFor(ext: string): ts.ScriptKind {
-  if (ext === '.tsx') return ts.ScriptKind.TSX;
-  if (ext === '.jsx') return ts.ScriptKind.JSX;
-  if (ext === '.js' || ext === '.mjs' || ext === '.cjs') return ts.ScriptKind.JS;
-  return ts.ScriptKind.TS;
-}
 
 function splitLines(text: string): string[] {
   if (text === '') return [];
@@ -129,25 +123,35 @@ function buildFileEntry(rootDir: string, relPath: string, content: string): File
     ext,
     content,
     lines: splitLines(content),
-    sourceFile: TS_EXTS.has(ext)
-      ? ts.createSourceFile(relPath, content, ts.ScriptTarget.Latest, true, scriptKindFor(ext))
-      : undefined,
   };
 }
 
+function normalizeRelPath(raw: string): string {
+  return raw.replaceAll('\\', '/').replace(/^\.\//, '');
+}
+
 /**
- * Runs all enabled detectors on the given in-memory file set and returns findings
- * the same way `runScan` does (waiver + dedup + sort).
+ * Runs enabled detectors on the given in-memory file set and returns findings
+ * the same way `runScan` does (waiver + dedup + sort), releasing per-file ASTs immediately.
  */
-function scanContents(rootDir: string, config: UnshitConfig, files: FileEntry[], manifests: string[]): Finding[] {
+function scanContents(
+  rootDir: string,
+  config: UnshitConfig,
+  files: FileEntry[],
+  manifests: string[],
+  perFileTargets: Set<string>,
+  includeCrossFile: boolean,
+): Finding[] {
   const disabled = new Set(config.disabledRules);
   const detectors = BUILTIN_DETECTORS.filter((d) => !disabled.has(d.id));
+  const perFileDetectors = detectors.filter((d) => isCacheableDetector(d));
+  const crossFileDetectors = includeCrossFile ? detectors.filter((d) => !isCacheableDetector(d)) : [];
   const fileMap = new Map(files.map((f) => [f.relPath, f]));
-  const ctx: DetectorContext = { rootDir, config, files, manifests };
   const seen = new Set<string>();
   const findings: Finding[] = [];
-  for (const detector of detectors) {
-    for (const finding of detector.detect(ctx)) {
+
+  const pushFindings = (batch: Finding[]): void => {
+    for (const finding of batch) {
       const file = fileMap.get(finding.file);
       if (file && isWaived(file.lines, finding)) continue;
       const key = `${finding.ruleId}|${finding.file}|${finding.span.line}|${finding.span.column}`;
@@ -155,7 +159,25 @@ function scanContents(rootDir: string, config: UnshitConfig, files: FileEntry[],
       seen.add(key);
       findings.push(finding);
     }
+  };
+
+  for (const file of files) {
+    if (!perFileTargets.has(file.relPath)) continue;
+    const parsed = createSourceFileForEntry(file);
+    if (parsed) file.sourceFile = parsed;
+    try {
+      const ctx: DetectorContext = { rootDir, config, files: [file], manifests };
+      for (const detector of perFileDetectors) pushFindings(detector.detect(ctx));
+    } finally {
+      if (parsed) file.sourceFile = undefined;
+    }
   }
+
+  if (crossFileDetectors.length > 0) {
+    const ctx: DetectorContext = { rootDir, config, files, manifests };
+    for (const detector of crossFileDetectors) pushFindings(detector.detect(ctx));
+  }
+
   findings.sort((a, b) =>
     a.file.localeCompare(b.file)
     || a.span.line - b.span.line
@@ -171,8 +193,9 @@ async function buildProposedEdits(rootDir: string, input: PatchCheckInput): Prom
   if (parsed.length === 0) return { error: 'Could not parse the diff: no hunks found.' };
   const edits: ProposedEdit[] = [];
   for (const section of parsed) {
-    const path = input.path ?? section.path;
-    if (!path) return { error: 'The diff has no file path (expected a +++ b/<path> header).' };
+    const rawPath = input.path ?? section.path;
+    if (!rawPath) return { error: 'The diff has no file path (expected a +++ b/<path> header).' };
+    const path = normalizeRelPath(rawPath);
     edits.push({ path, content: applyHunks(await readFileSafe(rootDir, path), section.hunks) });
   }
   return edits;
@@ -204,12 +227,20 @@ export async function checkPatch(rootDir: string, input: PatchCheckInput): Promi
 
   const proposed: ProposedEdit[] | { error: string } = hasDiff
     ? await buildProposedEdits(rootDir, input)
-    : [{ path: input.path as string, content: input.content as string }];
+    : [{ path: normalizeRelPath(input.path as string), content: input.content as string }];
   if ('error' in proposed) return proposed;
 
+  const editedPaths = new Set(proposed.map((p) => p.path));
   const config = await loadConfig(rootDir);
-  const { files, manifests } = await collectWorkspace(rootDir, config);
-  const beforeKeys = new Set(scanContents(rootDir, config, files, manifests ?? []).map((f) => findingFingerprint(f)));
+  const { paths } = await collectWorkspacePaths(rootDir, config);
+  const includeCrossFile = paths.length <= CROSS_FILE_PATCH_LIMIT;
+  const { files, manifests } = await collectWorkspace(rootDir, config, {
+    lazyAst: true,
+    onlyFiles: includeCrossFile ? undefined : editedPaths,
+  });
+  const beforeKeys = new Set(
+    scanContents(rootDir, config, files, manifests ?? [], editedPaths, includeCrossFile).map((f) => findingFingerprint(f)),
+  );
 
   const afterFiles = [...files];
   const introduced: Finding[] = [];
@@ -219,7 +250,9 @@ export async function checkPatch(rootDir: string, input: PatchCheckInput): Promi
     const idx = afterFiles.findIndex((f) => f.relPath === edit.path);
     if (idx >= 0) afterFiles[idx] = entry;
     else afterFiles.push(entry);
-    introduced.push(...introducedFindings(scanContents(rootDir, config, afterFiles, manifests ?? []), beforeKeys, seen));
+    const target = includeCrossFile ? editedPaths : new Set([edit.path]);
+    const afterFindings = scanContents(rootDir, config, afterFiles, manifests ?? [], target, includeCrossFile);
+    introduced.push(...introducedFindings(afterFindings, beforeKeys, seen));
   }
 
   return { path: proposed[0]?.path ?? '', verdict: introduced.length > 0 ? 'fail' : 'pass', introduced };

@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import ts from 'typescript';
 import type { FileEntry, Finding, Patch } from '../../contracts.js';
 import type { ScanResult } from '../scanner.js';
+import { createSourceFileForEntry } from '../../walker.js';
 import { applyEdits, escapeRegExp, expectedManifest, removalEdits } from './manifest-json.js';
 
 const RULE = 'deps/unused-dependency';
@@ -94,9 +95,10 @@ function specTexts(file: FileEntry): string[] {
   const add: AddSpec = (node) => {
     if (node.text) out.push(node.text);
   };
-  if (file.sourceFile) {
-    for (const stmt of file.sourceFile.statements) collectStatementSpecs(stmt, add);
-    collectNodeSpecs(file.sourceFile, add);
+  const sf = file.sourceFile ?? createSourceFileForEntry(file);
+  if (sf) {
+    for (const stmt of sf.statements) collectStatementSpecs(stmt, add);
+    collectNodeSpecs(sf, add);
   } else {
     collectRegexSpecs(file.content, out);
   }

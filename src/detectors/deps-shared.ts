@@ -3,6 +3,7 @@ import { builtinModules } from 'node:module';
 import { join } from 'node:path';
 import ts from 'typescript';
 import type { Detector, DetectorContext, FileEntry, Finding } from '../contracts.js';
+import { createSourceFileForEntry } from '../walker.js';
 
 /* ------------------------------------------------------------------ *
  * Shared helpers
@@ -145,14 +146,14 @@ function collectSpecsFromRegex(content: string): SpecLoc[] {
   return out;
 }
 
-const specCache = new WeakMap<object, SpecLoc[]>();
+const specCache = new WeakMap<FileEntry, SpecLoc[]>();
 
 export function collectModuleSpecs(file: FileEntry): SpecLoc[] {
-  const key = file.sourceFile ?? file;
-  const cached = specCache.get(key);
+  const cached = specCache.get(file);
   if (cached) return cached;
-  const specs = file.sourceFile ? collectSpecsFromAst(file.sourceFile) : collectSpecsFromRegex(file.content);
-  specCache.set(key, specs);
+  const sf = file.sourceFile ?? createSourceFileForEntry(file);
+  const specs = sf ? collectSpecsFromAst(sf) : collectSpecsFromRegex(file.content);
+  specCache.set(file, specs);
   return specs;
 }
 

@@ -5,6 +5,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- `db/query-in-loop` (performance/warn/structural, manual, warning-only): flags ORM query calls executed inside loops, including Prisma client/model methods and `$queryRaw`, TypeORM repository/manager/query-builder calls, and Drizzle select/insert/update/delete/execute/query patterns. Suggests batching outside the loop; early-return loops are reported at lower confidence.
+- `unshit init --auto` and opt-in `config.plugins[]` support (`php-validator`, `shell-validator`, and custom external validators), validated with fixtures before registration.
+- `hook --record-activity` optionally appends local verdicts and rule IDs to `.unshit/hook-activity.jsonl` in the working directory. Recording is off by default and a write failure preserves the hook verdict.
+- Default scan coverage for `.vue` and `.svelte` single-file components (script extraction with preserved offsets and line numbers).
+
+### Fixed
+- `unshit scan` (and `runScan` / MCP scan tools) no longer executes external `config.plugins[]` subprocesses by default, preserving the read-only scan invariant; pass `--allow-plugins` (or `allowPlugins: true` in `ScanOptions`) to opt in.
+- `ts/unused-file` no longer flags (and `fix` no longer plans to delete) files that run without an import: scripts that start with a shebang line, and files under the `public/` folder directly beside a `package.json`, which are served by URL (e.g. a service worker).
+- `guard --changed` no longer reports a silent PASS when it cannot compute the changed set: a missing path, a directory outside a git work tree, an unresolvable merge base or a failing `git diff`/`git status` is now an error, and paths are resolved correctly when scanning a subdirectory of a repository.
+- A `.d.ts` (`.d.mts`, `.d.cts`) beside a JavaScript file no longer takes over its imports: the `.js`/`.jsx` (`.mjs`, `.cjs`) implementation counts as used too, so `ts/unused-file` no longer flags it, `fix` no longer plans to delete it, and `ts/unused-export` treats its exports as consumed.
+- `ts/unused-file` and its fixer no longer flag or plan to delete files loaded by a folder loader (a `readdir` whose result feeds a computed `require`/`import()` in the same file), such as Sequelize's `models/index.js`.
+
 ## [0.8.0] - 2026-11-28
 
 ### Added

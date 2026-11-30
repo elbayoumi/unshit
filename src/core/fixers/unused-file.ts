@@ -5,8 +5,12 @@ import { promisify } from 'node:util';
 import ts from 'typescript';
 import type { DetectorContext, FileEntry, Finding } from '../../contracts.js';
 import { entryPointFileSet } from '../../detectors/dead-exports.js';
+import { standaloneFiles } from '../../detectors/standalone-files.js';
 import { buildImportGraph, createTsSpecResolver } from '../import-graph.js';
+import { runtimeSiblingsOf } from '../declaration-file.js';
+import { folderLoadedFiles } from '../dynamic-loaders.js';
 import type { ScanResult } from '../scanner.js';
+import { createSourceFileForEntry } from '../../walker.js';
 
 const execFileAsync = promisify(execFile);
 const RULE = 'ts/unused-file';
@@ -92,8 +96,9 @@ function referencedFiles(scan: ScanResult): Set<string> {
     }
   };
   for (const file of scan.files) {
-    if (file.sourceFile) {
-      visit(file, file.sourceFile);
+    const sf = file.sourceFile ?? createSourceFileForEntry(file);
+    if (sf) {
+      visit(file, sf);
     } else {
       for (const m of file.content.matchAll(/\b(?:import|require|from)\s*\(?\s*["']([^"']+)["']/g)) {
         fallback(m[1] ?? '', file);
@@ -102,6 +107,10 @@ function referencedFiles(scan: ScanResult): Set<string> {
     for (const m of file.content.matchAll(/import\.meta\.glob\(\s*["']([^"']+)["']/g)) {
       fallback(m[1] ?? '', file);
     }
+  }
+  for (const target of folderLoadedFiles(scan.files)) refs.add(target);
+  for (const target of [...refs]) {
+    for (const sibling of runtimeSiblingsOf(target, fileSet)) refs.add(sibling);
   }
   return refs;
 }
@@ -144,10 +153,12 @@ export async function gitDirtyFiles(rootDir: string): Promise<Set<string>> {
 function liveFileReason(
   file: FileEntry,
   entries: Set<string>,
+  standalone: Set<string>,
   refs: Set<string>,
   dirtyFiles: Set<string>,
 ): string | null {
   if (entries.has(file.relPath)) return 'entry point, config, script or test file';
+  if (standalone.has(file.relPath)) return 'runs without an import (shebang script or public/ asset)';
   if (PROTECTED_PATH_RE.test(file.relPath)) return 'protected path (config, test, docs or script directory)';
   if (refs.has(file.relPath)) return 'still referenced by a scanned file (import, require, re-export or dynamic import)';
   if (dirtyFiles.has(file.relPath)) return 'git working tree is dirty for this file';
@@ -178,6 +189,7 @@ export function planUnusedFileDeletions(
     manifests: scan.manifests,
   };
   const entries = entryPointFileSet(ctx, scan.files);
+  const standalone = standaloneFiles(ctx);
   const refs = referencedFiles(scan);
   const fileMap = new Map(scan.files.map((f) => [f.relPath, f]));
   const seen = new Set<string>();
@@ -193,7 +205,7 @@ export function planUnusedFileDeletions(
       skip(finding, 'file is no longer part of the scanned file set');
       continue;
     }
-    const reason = liveFileReason(file, entries, refs, dirtyFiles);
+    const reason = liveFileReason(file, entries, standalone, refs, dirtyFiles);
     if (reason) {
       skip(finding, reason);
       continue;

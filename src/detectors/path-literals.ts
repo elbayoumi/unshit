@@ -1,6 +1,7 @@
 import ts from 'typescript';
 import type { DetectorContext, FileEntry } from '../contracts.js';
 import { basenameOf, directoryOf } from '../core/project-paths.js';
+import { createSourceFileForEntry } from '../walker.js';
 
 // ONE shared walker + exact resolver for explicit relative code-path literals handed to calls
 // (e.g. `unstable_dev('./worker.ts')`). `ts/unused-file` uses every match; `ts/unused-export` uses
@@ -46,7 +47,7 @@ export function resolveExactRef(baseRel: string, spec: string, fileSet: Set<stri
 }
 
 /** Directories containing a package.json (scanned files are always POSIX-relative). */
-function packageRootDirs(ctx: DetectorContext): Set<string> {
+export function packageRootDirs(ctx: DetectorContext): Set<string> {
   const roots = new Set<string>();
   for (const rel of ctx.manifests ?? []) {
     if (/(^|\/)package\.json$/.test(rel)) roots.add(directoryOf(rel));
@@ -107,7 +108,9 @@ function collectPathLiteralRefs(ctx: DetectorContext): PathLiteralRef[] {
     out.push({ target, isModuleLoading });
   };
   for (const file of ctx.files) {
-    if (!CODE_REF_LIKE.has(file.ext) || !file.sourceFile) continue;
+    if (!CODE_REF_LIKE.has(file.ext)) continue;
+    const sf = file.sourceFile ?? createSourceFileForEntry(file);
+    if (!sf) continue;
     const visit = (node: ts.Node): void => {
       if (ts.isCallExpression(node)) {
         const isModuleLoading = isModuleLoadingCall(node);
@@ -117,7 +120,7 @@ function collectPathLiteralRefs(ctx: DetectorContext): PathLiteralRef[] {
       }
       ts.forEachChild(node, visit);
     };
-    visit(file.sourceFile);
+    visit(sf);
   }
   refsCache.set(ctx, out);
   return out;

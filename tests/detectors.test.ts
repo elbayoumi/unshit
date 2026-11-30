@@ -560,8 +560,8 @@ test('code/duplicate-block catches a block repeated within one file once', async
     async (dir) => {
       const scan = await runScan(dir, { ...DEFAULT_CONFIG, cloneMinTokens: 25 });
       const clones = scan.findings.filter((f) => f.ruleId === 'code/duplicate-block');
-      assert.ok(clones.length >= 1 && clones.length <= 2, `got ${clones.length}`);
-      assert.ok(clones.every((f) => f.message.includes('in the same file')));
+      assert.equal(clones.length, 1, 'same-file repeats are grouped into one finding per file');
+      assert.ok(clones[0]!.message.includes('in the same file'));
     },
   );
 });
@@ -600,6 +600,68 @@ test('css/design-drift flags hardcoded colors when tokens exist and suggests mat
       const drift = scan.findings.filter((f) => f.ruleId === 'css/design-drift');
       assert.equal(drift.length, 1);
       assert.match(drift[0]!.message, /use var\(--brand\)/);
+    },
+  );
+});
+
+test('code/duplicate-block groups several cloned regions of one file pair into one finding', async () => {
+  const sep = `export const gap = { alpha: 'one', beta: 'two', gamma: 'three' };\nexport const gap2 = [1, 2, 3, 4, 5, 6, 7, 8, 9];\n`;
+  const body = (tag: string): string => `export function first${tag}(values: number[]) {\n${cloneBody('values')}}\n${tag === 'A' ? sep : `const unrelated${tag} = 'x';\n`}export function second${tag}(rows: string[]) {\n  for (const row of rows) {\n    if (row.startsWith('#') || row.trim() === '') continue;\n    const parts = row.split(',').map((p) => p.trim());\n    if (parts.length < 3) throw new Error('bad row ' + row);\n    console.log(parts[0], parts[1], parts[2]);\n  }\n}\n`;
+  await withTempProject(
+    { 'a.ts': body('A'), 'b.ts': body('B') },
+    async (dir) => {
+      const scan = await runScan(dir, { ...DEFAULT_CONFIG, cloneMinTokens: 25 });
+      const clones = scan.findings.filter((f) => f.ruleId === 'code/duplicate-block');
+      assert.equal(clones.length, 1, clones.map((f) => f.message).join(' | '));
+      assert.equal(clones[0]!.file, 'b.ts');
+      assert.match(clones[0]!.message, /\+1 more block \(~\d+ tokens total, lines \d+-\d+\)\./);
+      assert.equal(clones[0]!.evidence.split('; ').length, 2);
+    },
+  );
+});
+
+function branch(key: string): string {
+  return `  if (type.includes('${key}') || title.includes('${key}')) {\n    return {\n      category: '${key}',\n      badgeClass: 'badge-${key}',\n      label: isArabic() ? '${key}-ar' : '${key}-en',\n      icon: '${key}',\n    };\n  }\n`;
+}
+
+test('code/duplicate-block adds a lookup-table hint for repeated if-return chains', async () => {
+  const keys = ['warning', 'system', 'order', 'payment', 'delivery', 'review'];
+  await withTempProject(
+    {
+      'meta.ts': `declare function isArabic(): boolean;\nexport function meta(type: string, title: string) {\n${keys.map(branch).join('')}  return null;\n}\n`,
+    },
+    async (dir) => {
+      const scan = await runScan(dir, { ...DEFAULT_CONFIG, cloneMinTokens: 25 });
+      const clones = scan.findings.filter((f) => f.ruleId === 'code/duplicate-block');
+      assert.equal(clones.length, 1, clones.map((f) => f.message).join(' | '));
+      assert.match(clones[0]!.message, /lookup table/);
+    },
+  );
+});
+
+test('code/duplicate-block gives no lookup-table hint for plain repeated logic', async () => {
+  await withTempProject(
+    {
+      'a.ts': `export function one(values: number[]) {\n${cloneBody('values')}}\nexport function two(items: number[]) {\n${cloneBody('items')}}\n`,
+    },
+    async (dir) => {
+      const scan = await runScan(dir, { ...DEFAULT_CONFIG, cloneMinTokens: 25 });
+      const clones = scan.findings.filter((f) => f.ruleId === 'code/duplicate-block');
+      assert.ok(clones.length >= 1);
+      assert.ok(clones.every((f) => !f.message.includes('lookup table')));
+    },
+  );
+});
+
+test('code/duplicate-block gives no lookup-table hint for typeof guards and bare returns', async () => {
+  const guards = (fn: string): string => `export function ${fn}(el: unknown, name: unknown) {\n  if (typeof window === 'undefined' || !el) return;\n  if (typeof name !== 'string') return '??';\n  if (typeof document === 'undefined') return;\n  const parts = String(name).trim().split(' ').filter(Boolean);\n  if (parts.length === 1) return parts[0];\n  console.log(parts.length, parts[0], parts[1]);\n}\n`;
+  await withTempProject(
+    { 'a.ts': guards('one'), 'b.ts': guards('two') },
+    async (dir) => {
+      const scan = await runScan(dir, { ...DEFAULT_CONFIG, cloneMinTokens: 25 });
+      const clones = scan.findings.filter((f) => f.ruleId === 'code/duplicate-block');
+      assert.ok(clones.length >= 1, 'expected the clone itself to be reported');
+      assert.ok(clones.every((f) => !f.message.includes('lookup table')));
     },
   );
 });

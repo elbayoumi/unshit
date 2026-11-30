@@ -1,0 +1,9 @@
+=== optiquery on holdout ===
+Analyzing /Volumes/data/projects/unshit/docs/research/studies/2026-11-25-prisma-nplus1-pilot/benchmark/holdout...
+Found 1 unresolved issues:
+- [prisma/no-n-plus-one] /Volumes/data/projects/unshit/docs/research/studies/2026-11-25-prisma-nplus1-pilot/benchmark/holdout/holdout.ts:19 -> N + 1 query detected: prisma.tag.upsert({
+      where: { id: item.id },
+      update: { name: item.name },
+      create: { id: item.id, name: item.name },
+    })
+EXIT:1

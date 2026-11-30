@@ -1,7 +1,7 @@
 import { createInterface } from 'node:readline';
 import { resolve } from 'node:path';
 import { loadConfig } from '../config.js';
-import { evaluateGuard, loadBaseline } from '../core/pinner.js';
+import { evaluateGuard, getChangedFiles, getChangedLineRanges, loadBaseline, type LineRange } from '../core/pinner.js';
 import { runScan } from '../core/scanner.js';
 import { computeScore } from '../core/scorer.js';
 import { VERSION } from '../version.js';
@@ -40,7 +40,20 @@ function sendToolsList(req: JsonRpcReq): void {
       tools: [
         { name: 'unshit_scan', description: 'Read-only codebase scan for dead code, clones, CSS !important, i18n leaks, and slop.', inputSchema: { type: 'object', properties: { path: { type: 'string' } } } },
         { name: 'unshit_score', description: 'Compute 0-100 codebase health score.', inputSchema: { type: 'object', properties: { path: { type: 'string' } } } },
-        { name: 'unshit_guard', description: 'Verify current codebase against unshit.baseline.json.', inputSchema: { type: 'object', properties: { path: { type: 'string' } } } },
+        {
+          name: 'unshit_guard',
+          description: 'Verify current codebase against unshit.baseline.json (or git-changed files/lines with changed: true).',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              path: { type: 'string', description: 'Scan root (default: server working directory).' },
+              root: { type: 'string', description: 'Scan root (alias for path).' },
+              changed: { type: 'boolean', description: 'Scope guard to git-changed files only.' },
+              baseRef: { type: 'string', description: 'Git base ref for changed comparison (default: HEAD).' },
+              lines: { type: 'boolean', description: 'Scope guard to changed line ranges only (requires changed: true).' },
+            },
+          },
+        },
         {
           name: 'unshit_check_patch',
           description: 'Read-only check: the unshit findings a proposed patch (unified diff or { path, content }) would introduce versus current file content; writes nothing to disk.',
@@ -86,16 +99,41 @@ function sendToolsList(req: JsonRpcReq): void {
 
 async function toolPayload(req: JsonRpcReq, rootDir: string): Promise<unknown> {
   const name = String(req.params?.name ?? '');
-  const args = (req.params?.arguments ?? {}) as { path?: string; ruleId?: string };
+  const args = (req.params?.arguments ?? {}) as {
+    path?: string;
+    ruleId?: string;
+    changed?: boolean;
+    baseRef?: string;
+    lines?: boolean;
+  };
   const fresh = name === 'unshit_explain_architecture' || name === 'unshit_fix_preview';
   const config = await loadConfig(rootDir);
+
+  if (name === 'unshit_guard') {
+    const changed = args.changed === true;
+    const lines = args.lines === true;
+    const baseRef = typeof args.baseRef === 'string' && args.baseRef.trim() ? args.baseRef.trim() : 'HEAD';
+    let changedFiles: Set<string> | undefined;
+    let changedLineRanges: Map<string, LineRange[]> | undefined;
+    if (changed) {
+      try {
+        changedFiles = await getChangedFiles(rootDir, baseRef);
+        if (lines) changedLineRanges = await getChangedLineRanges(rootDir, baseRef);
+      } catch (err) {
+        return { error: err instanceof Error ? err.message : String(err) };
+      }
+    }
+    const baseline = await loadBaseline(rootDir);
+    if (!baseline && !changed) {
+      return { error: 'Missing unshit.baseline.json. Run unshit pin first.' };
+    }
+    const scan = await runScan(rootDir, config, [], { noCache: fresh, onlyFiles: changedFiles });
+    return evaluateGuard(scan, baseline, changedFiles, changedLineRanges);
+  }
+
   const scan = await runScan(rootDir, config, [], { noCache: fresh });
   const score = computeScore(scan.files, scan.findings);
   if (name === 'unshit_score') return score;
-  if (name === 'unshit_guard') {
-    const baseline = await loadBaseline(rootDir);
-    return baseline ? evaluateGuard(scan, baseline) : { error: 'Missing unshit.baseline.json. Run unshit pin first.' };
-  }
   if (name === 'unshit_explain_architecture') return explainArchitecture(scan, args.path);
   if (name === 'unshit_fix_preview') return previewFixes(scan, args.path ?? '', args.ruleId);
   return { score, findings: scan.findings.slice(0, 100), totalFindings: scan.findings.length };

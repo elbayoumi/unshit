@@ -1,0 +1,27 @@
+=== optiquery on eval ===
+Analyzing /Volumes/data/projects/unshit/docs/research/studies/2026-11-25-prisma-nplus1-pilot/benchmark/eval...
+Found 20 unresolved issues:
+- [prisma/no-n-plus-one] /Volumes/data/projects/unshit/docs/research/studies/2026-11-25-prisma-nplus1-pilot/benchmark/eval/ambiguous.ts:11 -> N + 1 query detected: prisma.user.findUnique({ where: { email } })
+- [prisma/no-over-fetching] /Volumes/data/projects/unshit/docs/research/studies/2026-11-25-prisma-nplus1-pilot/benchmark/eval/ambiguous.ts:11 -> Over-fetching detected: 'prisma.user.findUnique' is missing a 'select' clause.
+- [prisma/no-over-fetching] /Volumes/data/projects/unshit/docs/research/studies/2026-11-25-prisma-nplus1-pilot/benchmark/eval/ambiguous.ts:22 -> Over-fetching detected: 'prisma.auditLog.findMany' is missing a 'select' clause.
+- [prisma/no-over-fetching] /Volumes/data/projects/unshit/docs/research/studies/2026-11-25-prisma-nplus1-pilot/benchmark/eval/ambiguous.ts:35 -> Over-fetching detected: 'prisma.user.findUnique' is missing a 'select' clause.
+- [prisma/no-over-fetching] /Volumes/data/projects/unshit/docs/research/studies/2026-11-25-prisma-nplus1-pilot/benchmark/eval/hard-negatives.ts:11 -> Over-fetching detected: 'prisma.user.findMany' is missing a 'select' clause.
+- [prisma/no-over-fetching] /Volumes/data/projects/unshit/docs/research/studies/2026-11-25-prisma-nplus1-pilot/benchmark/eval/hard-negatives.ts:37 -> Over-fetching detected: 'prisma.user.findUnique' is missing a 'select' clause.
+- [prisma/no-over-fetching] /Volumes/data/projects/unshit/docs/research/studies/2026-11-25-prisma-nplus1-pilot/benchmark/eval/hard-negatives.ts:38 -> Over-fetching detected: 'prisma.post.findMany' is missing a 'select' clause.
+- [prisma/no-over-fetching] /Volumes/data/projects/unshit/docs/research/studies/2026-11-25-prisma-nplus1-pilot/benchmark/eval/hard-negatives.ts:39 -> Over-fetching detected: 'prisma.profile.findUnique' is missing a 'select' clause.
+- [prisma/no-over-fetching] /Volumes/data/projects/unshit/docs/research/studies/2026-11-25-prisma-nplus1-pilot/benchmark/eval/hard-negatives.ts:55 -> Over-fetching detected: 'prisma.user.findMany' is missing a 'select' clause.
+- [prisma/no-unbounded-query] /Volumes/data/projects/unshit/docs/research/studies/2026-11-25-prisma-nplus1-pilot/benchmark/eval/hard-negatives.ts:11 -> Unbounded Prisma query detected. Use 'take' to limit the result set.
+- [prisma/no-unbounded-query] /Volumes/data/projects/unshit/docs/research/studies/2026-11-25-prisma-nplus1-pilot/benchmark/eval/hard-negatives.ts:38 -> Unbounded Prisma query detected. Use 'take' to limit the result set.
+- [prisma/no-unbounded-query] /Volumes/data/projects/unshit/docs/research/studies/2026-11-25-prisma-nplus1-pilot/benchmark/eval/hard-negatives.ts:55 -> Unbounded Prisma query detected. Use 'take' to limit the result set.
+- [prisma/no-n-plus-one] /Volumes/data/projects/unshit/docs/research/studies/2026-11-25-prisma-nplus1-pilot/benchmark/eval/positives.ts:12 -> N + 1 query detected: prisma.user.findUnique({ where: { id } })
+- [prisma/no-n-plus-one] /Volumes/data/projects/unshit/docs/research/studies/2026-11-25-prisma-nplus1-pilot/benchmark/eval/positives.ts:56 -> N + 1 query detected: prisma.user.update({
+      where: { id: item.id },
+      data: { active: item.active },
+    })
+- [prisma/no-over-fetching] /Volumes/data/projects/unshit/docs/research/studies/2026-11-25-prisma-nplus1-pilot/benchmark/eval/positives.ts:12 -> Over-fetching detected: 'prisma.user.findUnique' is missing a 'select' clause.
+- [prisma/no-over-fetching] /Volumes/data/projects/unshit/docs/research/studies/2026-11-25-prisma-nplus1-pilot/benchmark/eval/positives.ts:22 -> Over-fetching detected: 'prisma.post.findMany' is missing a 'select' clause.
+- [prisma/no-over-fetching] /Volumes/data/projects/unshit/docs/research/studies/2026-11-25-prisma-nplus1-pilot/benchmark/eval/positives.ts:40 -> Over-fetching detected: 'prisma.user.findUnique' is missing a 'select' clause.
+- [prisma/no-over-fetching] /Volumes/data/projects/unshit/docs/research/studies/2026-11-25-prisma-nplus1-pilot/benchmark/eval/positives.ts:48 -> Over-fetching detected: 'prisma.profile.findUnique' is missing a 'select' clause.
+- [prisma/no-over-fetching] /Volumes/data/projects/unshit/docs/research/studies/2026-11-25-prisma-nplus1-pilot/benchmark/eval/positives.ts:81 -> Over-fetching detected: 'prisma.task.findUnique' is missing a 'select' clause.
+- [prisma/no-unbounded-query] /Volumes/data/projects/unshit/docs/research/studies/2026-11-25-prisma-nplus1-pilot/benchmark/eval/positives.ts:22 -> Unbounded Prisma query detected. Use 'take' to limit the result set.
+EXIT:1

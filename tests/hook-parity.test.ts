@@ -23,8 +23,8 @@ async function withTempProject(files: Record<string, string>, fn: (dir: string) 
   }
 }
 
-function runHook(stdin: string, cwd = ROOT): { status: number | null; stdout: string; stderr: string } {
-  const r = spawnSync(process.execPath, [BIN, 'hook', '--stdin'], {
+function runHook(stdin: string, cwd = ROOT, flags: string[] = []): { status: number | null; stdout: string; stderr: string } {
+  const r = spawnSync(process.execPath, [BIN, 'hook', '--stdin', ...flags], {
     input: stdin,
     cwd,
     encoding: 'utf8',
@@ -43,6 +43,40 @@ test('hook parity: clean Write payload exits 0', async () => {
     });
     const r = runHook(payload, dir);
     assert.equal(r.status, 0, r.stderr);
+  });
+});
+
+test('hook activity is opt-in and records only local result metadata', async () => {
+  await withTempProject({ 'private.css': '.btn { color: red; }\n' }, async (dir) => {
+    const log = join(dir, '.unshit', 'hook-activity.jsonl');
+    const payload = (content: string) => JSON.stringify({
+      session_id: dir,
+      filePath: 'private.css',
+      content,
+    });
+    const clean = payload('.btn { color: blue; }');
+    const bad = payload('.btn { color: red !important; }');
+
+    assert.equal(runHook(clean, dir, ['--no-cache']).status, 0);
+    await assert.rejects(readFile(log), { code: 'ENOENT' });
+
+    const flags = ['--no-cache', '--record-activity'];
+    assert.equal(runHook(clean, dir, flags).status, 0);
+    assert.equal(runHook(bad, dir, flags).status, 2);
+    const raw = await readFile(log, 'utf8');
+    const events = raw.trim().split('\n').map((line) => JSON.parse(line));
+    assert.deepEqual(events.map(({ outcome, findingCount, ruleIds }) => ({ outcome, findingCount, ruleIds })), [
+      { outcome: 'no-blocking-findings', findingCount: 0, ruleIds: [] },
+      { outcome: 'blocked', findingCount: 1, ruleIds: ['css/no-important'] },
+    ]);
+    assert.doesNotMatch(raw, /private\.css|!important|session_id/);
+    assert.equal(await readFile(join(dir, 'private.css'), 'utf8'), '.btn { color: red; }\n');
+
+    await rm(log);
+    await mkdir(log);
+    const failed = runHook(bad, dir, flags);
+    assert.equal(failed.status, 2);
+    assert.match(failed.stderr, /Could not record local activity/);
   });
 });
 

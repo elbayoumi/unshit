@@ -1,6 +1,7 @@
 import type { Detector } from '../contracts.js';
 import { duplicateBlockDetector } from './clones.js';
 import { cssDesignDriftDetector, cssDuplicateSelectorDetector, cssNoImportantDetector } from './css.js';
+import { dbQueryInLoopDetector } from './db-query-in-loop.js';
 import { unusedExportDetector, unusedTypeExportDetector } from './dead-exports.js';
 import { unlistedDependencyDetector, unusedDependencyDetector } from './deps.js';
 import { unusedFileDetector } from './unused-file.js';
@@ -40,4 +41,5 @@ export const BUILTIN_DETECTORS: Detector[] = [
   rustNoUnwrapDetector,
   dartHygieneDetector,
   pythonBareExceptDetector,
+  dbQueryInLoopDetector,
 ];

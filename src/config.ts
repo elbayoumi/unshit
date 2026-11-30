@@ -58,8 +58,40 @@ function validateStructure(config: UnshitConfig): void {
   }
 }
 
+function validatePlugins(config: UnshitConfig): void {
+  const plugins: unknown = config.plugins;
+  if (plugins === undefined) return;
+  if (!Array.isArray(plugins)) {
+    throw new Error('Plugins config must be an array');
+  }
+  plugins.forEach((item: unknown, idx: number) => {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+      throw new Error(`Plugin[${idx}] must be an object`);
+    }
+    const p = item as Record<string, unknown>;
+    if (typeof p.name !== 'string' || p.name.trim() === '') {
+      throw new Error(`Plugin[${idx}].name must be a non-empty string`);
+    }
+    if (typeof p.command !== 'string' || p.command.trim() === '') {
+      throw new Error(`Plugin[${idx}].command must be a non-empty string`);
+    }
+    if (p.args !== undefined && (!Array.isArray(p.args) || p.args.some((a) => typeof a !== 'string'))) {
+      throw new Error(`Plugin[${idx}].args must be an array of strings`);
+    }
+    if (p.extensions !== undefined && (!Array.isArray(p.extensions) || p.extensions.some((e) => typeof e !== 'string' || e.trim() === ''))) {
+      throw new Error(`Plugin[${idx}].extensions must be an array of non-empty strings`);
+    }
+    if (p.timeoutMs !== undefined && (typeof p.timeoutMs !== 'number' || !Number.isFinite(p.timeoutMs) || p.timeoutMs <= 0)) {
+      throw new Error(`Plugin[${idx}].timeoutMs must be a finite positive number`);
+    }
+    if (p.enabled !== undefined && typeof p.enabled !== 'boolean') {
+      throw new Error(`Plugin[${idx}].enabled must be a boolean`);
+    }
+  });
+}
+
 export const DEFAULT_CONFIG: UnshitConfig = {
-  include: ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.css', '.scss', '.rs', '.dart', '.py'],
+  include: ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.vue', '.svelte', '.css', '.scss', '.rs', '.dart', '.py'],
   exclude: [
     'node_modules',
     'dist',
@@ -121,8 +153,10 @@ export async function loadConfig(rootDir: string): Promise<UnshitConfig> {
   if (parsed?.layers !== undefined) config.layers = parsed.layers;
   if (parsed?.unassignedLayer !== undefined) config.unassignedLayer = parsed.unassignedLayer;
   if (parsed?.structure !== undefined) config.structure = parsed.structure;
+  if (parsed?.plugins !== undefined) config.plugins = parsed.plugins;
 
   validateLayers(config);
   validateStructure(config);
+  validatePlugins(config);
   return config;
 }

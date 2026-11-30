@@ -1,0 +1,13 @@
+{
+  "version": "1.0",
+  "created_at": "2026-11-25T15:49:00+02:00",
+  "eval_cases": {
+    "positives": ["p1_forOf", "p2_classicFor", "p3_forIn", "p4_promiseAllMap", "p5_forEach", "p6_writeInLoop", "p7_userService_getAll", "p8_whileLoop"],
+    "hard_negatives": ["n1_batchedInClause", "n2_arrayFindInLoop", "n3_fixedPromiseAll", "n4_createManyAfterLoop", "n5_includeRelation", "n6_commentedOut"],
+    "ambiguous": ["a1_earlyReturn", "a2_cursorPagination", "a3_helperInLoop"]
+  },
+  "holdout_cases": {
+    "positives": ["h1_rawQueryInLoop", "h2_upsertInLoop"],
+    "hard_negatives": ["h3_transactionNoLoop", "h4_mapGetInLoop"]
+  }
+}

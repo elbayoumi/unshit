@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { relative } from 'node:path';
+import { stat } from 'node:fs/promises';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
@@ -24,9 +24,9 @@ const DIFF_ARGS = [
 /** When running from a subdirectory, git status paths are relative to the repo root. */
 async function getPathPrefix(rootDir: string): Promise<string> {
   try {
-    const { stdout } = await execFileAsync('git', ['rev-parse', '--show-toplevel'], { cwd: rootDir });
-    const rel = relative(stdout.trim(), rootDir).replaceAll('\\', '/');
-    return rel && rel !== '.' ? rel : '';
+    // `--show-prefix` is resolved by git itself, so a symlinked rootDir cannot skew it.
+    const { stdout } = await execFileAsync('git', ['rev-parse', '--show-prefix'], { cwd: rootDir });
+    return stdout.replace(/\r?\n$/, '').replace(/\/$/, '');
   } catch {
     /* Not a git repo */
     return '';
@@ -126,52 +126,89 @@ async function assertMergeBase(rootDir: string, baseRef: string): Promise<void> 
   }
 }
 
+function gitFailure(what: string, err: unknown): Error {
+  const stderr = (err as { stderr?: string }).stderr?.trim();
+  const detail = stderr || (err instanceof Error ? err.message : String(err));
+  return new Error(`unshit guard: ${what}: ${detail}`);
+}
+
+/** An empty change set must mean "nothing changed", never "git could not tell". */
+async function assertWorkTree(rootDir: string): Promise<void> {
+  const info = await stat(rootDir).catch(() => null);
+  if (!info?.isDirectory()) {
+    throw new Error(`unshit guard: target "${rootDir}" is not a directory`);
+  }
+  let inside: string;
+  try {
+    ({ stdout: inside } = await execFileAsync('git', ['rev-parse', '--is-inside-work-tree'], { cwd: rootDir }));
+  } catch (err) {
+    throw gitFailure(`unable to list changed files in "${rootDir}"`, err);
+  }
+  if (inside.trim() !== 'true') {
+    throw new Error(`unshit guard: target "${rootDir}" is not inside a git work tree`);
+  }
+}
+
+async function hasHeadCommit(rootDir: string): Promise<boolean> {
+  try {
+    await execFileAsync('git', ['rev-parse', '--verify', '--quiet', 'HEAD'], { cwd: rootDir });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Lists relative paths changed vs `baseRef` plus uncommitted working-tree changes.
+ * Throws when git cannot produce that list.
  */
 export async function getChangedFiles(rootDir: string, baseRef = 'HEAD'): Promise<Set<string>> {
   const changed = new Set<string>();
-  const addLines = (stdout: string): void => {
-    for (const line of stdout.split(/\r?\n/)) {
-      const trimmed = line.trim();
-      if (trimmed) changed.add(trimmed.replaceAll('\\', '/'));
-    }
-  };
+  const maxBuffer = 32 * 1024 * 1024;
 
+  await assertWorkTree(rootDir);
   await assertMergeBase(rootDir, baseRef);
 
-  try {
-    const { stdout } = await execFileAsync('git', ['diff', '--relative', '--name-only', `${baseRef}...HEAD`], { cwd: rootDir });
-    addLines(stdout);
-  } catch {
-    /* Detached or single-commit repo without baseRef...HEAD */
-  }
-  try {
-    const prefix = await getPathPrefix(rootDir);
-    const { stdout } = await execFileAsync('git', ['status', '--porcelain', '-z', '--untracked-files=all'], { cwd: rootDir });
-    const entries = stdout.split('\0');
-    let i = 0;
-    while (i < entries.length) {
-      const entry = entries[i] ?? '';
-      i += 1;
-      if (!entry || entry.length < 4) continue;
-      const status = entry.slice(0, 2);
-      const file = entry.slice(3);
-      if (/[RC]/.test(status)) {
-        // Skip the original-path entry that follows for renames/copies.
-        i += 1;
+  // A fresh repo has no HEAD to diff against; `git status` below still lists everything.
+  if (baseRef !== 'HEAD' || (await hasHeadCommit(rootDir))) {
+    try {
+      // -z keeps non-ASCII and whitespace-bearing names verbatim instead of quoting them.
+      const { stdout } = await execFileAsync('git', ['diff', '--relative', '--name-only', '-z', `${baseRef}...HEAD`], { cwd: rootDir, maxBuffer });
+      for (const file of stdout.split('\0')) {
+        if (file) changed.add(file.replaceAll('\\', '/'));
       }
-      if (!file) continue;
-      if (status.includes('D')) continue;
-      let relFile = file.replaceAll('\\', '/');
-      if (prefix) {
-        const p = prefix + '/';
-        if (relFile.startsWith(p)) relFile = relFile.slice(p.length);
-      }
-      changed.add(relFile);
+    } catch (err) {
+      throw gitFailure(`git diff against "${baseRef}" failed`, err);
     }
-  } catch {
-    /* Not a git repo */
+  }
+
+  const prefix = await getPathPrefix(rootDir);
+  let status: string;
+  try {
+    ({ stdout: status } = await execFileAsync('git', ['status', '--porcelain', '-z', '--untracked-files=all'], { cwd: rootDir, maxBuffer }));
+  } catch (err) {
+    throw gitFailure('git status failed', err);
+  }
+  const entries = status.split('\0');
+  let i = 0;
+  while (i < entries.length) {
+    const entry = entries[i] ?? '';
+    i += 1;
+    if (!entry || entry.length < 4) continue;
+    const code = entry.slice(0, 2);
+    const file = entry.slice(3);
+    if (/[RC]/.test(code)) {
+      // Skip the original-path entry that follows for renames/copies.
+      i += 1;
+    }
+    if (!file) continue;
+    if (code.includes('D')) continue;
+    let relFile = file.replaceAll('\\', '/');
+    if (prefix) {
+      const p = prefix + '/';
+      if (relFile.startsWith(p)) relFile = relFile.slice(p.length);
+    }
+    changed.add(relFile);
   }
   return changed;
 }

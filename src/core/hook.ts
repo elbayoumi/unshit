@@ -1,10 +1,12 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { extname, isAbsolute, join, relative, resolve } from 'node:path';
 import type TS from 'typescript';
 import { loadConfig } from '../config.js';
 import type { Detector, FileEntry, Finding, UnshitConfig } from '../contracts.js';
+import { runPlugins } from './plugin-runner.js';
+import { COMPONENT_EXTS, createComponentSourceFile } from './component-script.js';
 import { highComplexityDetector } from '../detectors/complexity.js';
 import { cssDesignDriftDetector, cssDuplicateSelectorDetector, cssNoImportantDetector } from '../detectors/css.js';
 import { godFileDetector } from '../detectors/god-file.js';
@@ -96,7 +98,9 @@ export function scanSingleContent(
     lines,
     sourceFile: isTs
       ? getTs().createSourceFile(relPath, content, getTs().ScriptTarget.Latest, true, getScriptKind(ext))
-      : undefined,
+      : COMPONENT_EXTS.has(ext)
+        ? createComponentSourceFile(getTs(), relPath, content)
+        : undefined,
   };
 
   const disabled = new Set(config.disabledRules);
@@ -282,6 +286,34 @@ async function breakerAllowsBlock(
   return true;
 }
 
+/** Runs matching `config.plugins[]` against an in-memory file snapshot via a temp file. */
+async function scanPluginContent(
+  rootDir: string,
+  relPath: string,
+  content: string,
+  config: UnshitConfig,
+): Promise<Finding[]> {
+  if (!content) return [];
+  const ext = extname(relPath).toLowerCase();
+  const matching = (config.plugins ?? []).filter((p) => {
+    const exts = p.extensions ?? [];
+    return exts.length === 0 || exts.map((e) => e.toLowerCase()).includes(ext);
+  });
+  if (matching.length === 0) return [];
+
+  const tempDir = await mkdtemp(join(tmpdir(), 'unshit-hook-plugin-'));
+  try {
+    const tempFile = join(tempDir, `target${ext || '.txt'}`);
+    await writeFile(tempFile, content, 'utf8');
+    const lines = content.split(/\r?\n/);
+    const entry: FileEntry = { absPath: tempFile, relPath, ext, content, lines };
+    const findings = await runPlugins(rootDir, { ...config, plugins: matching }, [entry]);
+    return findings.filter((f) => !isWaived(lines, f));
+  } finally {
+    await rm(tempDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
 /**
  * Live AI Guardrail Hook: exits 2 (blocking) when error/warn slop is newly introduced in an edited file.
  */
@@ -317,16 +349,31 @@ export async function runHook(args: string[]): Promise<number> {
 
   const noCache = args.includes('--no-cache');
   const cache = new FindingCache(rootDir, config, { noCache });
-  const beforeFindings = scanSingleContent(rootDir, relPath, beforeContent, config, { cache });
-  const afterFindings = scanSingleContent(rootDir, relPath, afterContent, config, { cache });
+  const beforeFindings = [
+    ...scanSingleContent(rootDir, relPath, beforeContent, config, { cache }),
+    ...(await scanPluginContent(rootDir, relPath, beforeContent, config)),
+  ];
+  const afterFindings = [
+    ...scanSingleContent(rootDir, relPath, afterContent, config, { cache }),
+    ...(await scanPluginContent(rootDir, relPath, afterContent, config)),
+  ];
 
   const newFindings = multisetNewFindings(afterFindings, beforeFindings);
   const blocking = newFindings.filter(
     (f) => (f.severity === 'error' || f.severity === 'warn') && f.confidence >= 0.9,
   );
 
-  if (blocking.length === 0) return 0;
-  if (!(await breakerAllowsBlock(blocking, normalized, relPath))) return 0;
+  const shouldBlock = blocking.length > 0 && await breakerAllowsBlock(blocking, normalized, relPath);
+  if (args.includes('--record-activity')) {
+    const outcome = shouldBlock ? 'blocked' : blocking.length > 0 ? 'block-suppressed' : 'no-blocking-findings';
+    try {
+      const { recordHookActivity } = await import('./hook-activity.js');
+      await recordHookActivity(process.cwd(), outcome, newFindings);
+    } catch {
+      console.error('[unshit hook] Could not record local activity.');
+    }
+  }
+  if (!shouldBlock) return 0;
 
   console.error(`[unshit hook] Blocked ${blocking.length} slop finding(s) in ${relPath}:`);
   for (const f of blocking.slice(0, 10)) {

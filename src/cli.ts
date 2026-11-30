@@ -9,7 +9,10 @@ type ScanHandler = (ctx: CommandContext) => Promise<number> | number;
 const EARLY_HANDLERS: Record<string, EarlyHandler> = {
   mcp: async () => (await import('./mcp/server.js')).runMcpServer(),
   hook: async (rest) => (await import('./core/hook.js')).runHook(rest),
-  init: async (rest) => (await import('./core/init.js')).runInit(getTargetPath(rest), { force: getFlag(rest, '--force') }),
+  init: async (rest) => (await import('./core/init.js')).runInit(getTargetPath(rest), {
+    force: getFlag(rest, '--force'),
+    auto: getFlag(rest, '--auto'),
+  }),
   note: async (rest) => (await import('./cli/notes.js')).runNoteCommand(rest),
   notes: async (rest) => (await import('./cli/notes.js')).runNotesCommand(rest),
   help: () => printHelp(),
@@ -37,7 +40,7 @@ function printHelp(): number {
     'unshit <command> [path] [options]',
     '',
     'Commands:',
-    '  scan [path]    Read-only AST/CSS/clone/slop scan (--format human|json|sarif|markdown, --fail-on error|warn|info, --deep, --no-cache)',
+    '  scan [path]    Read-only AST/CSS/clone/slop scan (--format human|json|sarif|markdown, --fail-on error|warn|info, --deep, --no-cache, --allow-plugins)',
     '  score [path]   Compute 0-100 codebase health score (--no-cache)',
     '  hotspots [path] Rank files by churn and finding density (--since 90.days, --top 10, --json, --no-cache)',
     '  structure [path] Diagnose project directory/module health (archetype, layout, cycles, boundary leaks, verdict, --fail-on error|warn|info, --no-cache)',
@@ -45,8 +48,8 @@ function printHelp(): number {
     '  guard [path]   Fail CI/pre-commit on regressions (--changed [baseRef] for diff-only PRs, --lines for changed-line scope, --no-cache)',
     '  pr [path]      PR review: report findings introduced on branch changes vs base (--base <ref>, --format human|markdown|json)',
     '  fix [path]     Dry-run by default; pass --apply for deterministic fixes (+ --ai for OpenCode/Claude; --swarm for parallel worktree AI fixer; --abort to clean stale worktrees, --no-cache)',
-    '  init [path]    Bootstrap config, baseline, and Claude Code PreToolUse hook (--force to overwrite)',
-    '  hook [file]    Live AI Guardrail Hook (--stdin for Claude Code PreToolUse/PostToolUse, exits 2 on slop, --no-cache)',
+    '  init [path]    Bootstrap config, baseline, and Claude Code PreToolUse hook (--force to overwrite, --auto to detect & validate unconfigured extensions)',
+    '  hook [file]    Live AI Guardrail Hook (--stdin for Claude Code PreToolUse/PostToolUse, exits 2 on slop, --no-cache, --record-activity)',
     '  note <rule> "text"  Record a local false-positive / improvement / scope-gap note (--kind, --file) in .unshit/feedback.jsonl',
     '  notes [path]   Summarize recorded notes as a markdown backlog grouped by rule (--json)',
     '  mcp            Start stdio MCP server (unshit_scan, unshit_score, unshit_guard)',
@@ -79,8 +82,20 @@ export async function main(argv: string[]): Promise<number> {
   if (getFlag(rest, '--abort')) return (await import('./cli/fix.js')).runAbortCommand(targetDir);
 
   const deep = cmd === 'scan' && getFlag(rest, '--deep');
+  const allowPlugins = getFlag(rest, '--allow-plugins');
+  let onlyFiles: Set<string> | undefined;
+  if (cmd === 'guard' && getFlag(rest, '--changed')) {
+    const baseRef = getOpt(rest, '--base') ?? 'HEAD';
+    const { getChangedFiles } = await import('./core/changed-files.js');
+    try {
+      onlyFiles = await getChangedFiles(targetDir, baseRef);
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : String(err));
+      return 3;
+    }
+  }
   const { runScan } = await import('./core/scanner.js');
-  const scan = await runScan(targetDir, config, [], { noCache, deep });
+  const scan = await runScan(targetDir, config, [], { noCache, deep, onlyFiles, allowPlugins });
   const { computeScore } = await import('./core/scorer.js');
   const score = computeScore(scan.files, scan.findings);
 

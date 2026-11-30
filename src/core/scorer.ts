@@ -21,6 +21,7 @@ export function computeScore(files: FileEntry[], findings: Finding[]): ScoreBrea
     slop: 0,
     duplication: 0,
     'dead-code': 0,
+    performance: 0,
   };
   const bySeverity: Record<Severity, number> = { error: 0, warn: 0, info: 0 };
 

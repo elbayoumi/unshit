@@ -1,6 +1,7 @@
 import path from 'node:path';
 import ts from 'typescript';
 import type { DetectorContext, FileEntry } from '../../contracts.js';
+import { createSourceFileForEntry } from '../../walker.js';
 import {
   ImportGraph, GraphState, EdgeDetails, TsConfigInfo, TsSpecResolution, PubspecInfo,
 } from './types.js';
@@ -8,7 +9,7 @@ import {
   TS_EXTS, COMPONENT_EXTS, NON_GRAPHABLE_RE,
 } from './constants.js';
 import { normalizeRel, toRel } from './util.js';
-import { isDeclarationFile } from '../declaration-file.js';
+import { isDeclarationFile, runtimeSiblingsOf } from '../declaration-file.js';
 import * as TSM from './ts.js';
 import * as DartM from './dart.js';
 import * as PythonM from './python.js';
@@ -29,6 +30,11 @@ function emitEdge(
   state.internalSpecs++;
   if (!target || !state.fileSet.has(target)) return;
   state.resolved++;
+  addEdge(state, from, spec, target, line);
+  for (const sibling of runtimeSiblingsOf(target, state.fileSet)) addEdge(state, from, spec, sibling, line);
+}
+
+function addEdge(state: GraphState, from: string, spec: string, target: string, line: number | undefined): void {
   if (target === from) {
     state.selfTargets.add(from);
     return;
@@ -70,8 +76,10 @@ function processTsSource(
 function collectEdges(state: GraphState): void {
   const { ctx, rootDir, fileSet } = state;
   for (const file of ctx.files) {
-    if (!TS_EXTS.has(file.ext) || !file.sourceFile || isDeclarationFile(file.relPath)) continue;
-    processTsSource(state, file.relPath, file.absPath, file.sourceFile, 0);
+    if (!TS_EXTS.has(file.ext) || isDeclarationFile(file.relPath)) continue;
+    const sf = file.sourceFile ?? createSourceFileForEntry(file);
+    if (!sf) continue;
+    processTsSource(state, file.relPath, file.absPath, sf, 0);
   }
   for (const file of ctx.files) {
     if (!COMPONENT_EXTS.has(file.ext)) continue;

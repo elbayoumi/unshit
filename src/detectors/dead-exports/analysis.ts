@@ -1,5 +1,6 @@
 import ts from 'typescript';
 import type { DetectorContext, FileEntry } from '../../contracts.js';
+import { createSourceFileForEntry } from '../../walker.js';
 import { createTsSpecResolver } from '../../core/import-graph.js';
 import { entryPointFileSet } from './entries.js';
 import type { ExportDecl, ReexportInfo, Analysis, FileAnalysis, AnalysisState } from './handlers.js';
@@ -33,18 +34,20 @@ function createState(ctx: DetectorContext): AnalysisState {
 }
 
 
+const COMPONENT_FILE_RE = /\.(vue|svelte|astro)$/;
+
 function processFile(state: AnalysisState, file: FileEntry): void {
   if (state.entryPoints.has(file.relPath)) consume(state, file.relPath, STAR);
-  if (!file.sourceFile) {
-    if (/\.(vue|svelte|astro)$/.test(file.relPath)) {
-      IDENT_RE.lastIndex = 0;
-      let m: RegExpExecArray | null;
-      while ((m = IDENT_RE.exec(file.content)) !== null) state.fuzzy.add(m[0]);
-    }
+  if (COMPONENT_FILE_RE.test(file.relPath)) {
+    // Component templates reference names the script AST cannot see: be conservative and treat every identifier as a use.
+    IDENT_RE.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = IDENT_RE.exec(file.content)) !== null) state.fuzzy.add(m[0]);
     return;
   }
   if (!TS_LIKE.has(file.ext)) return;
-  const sf = file.sourceFile;
+  const sf = file.sourceFile ?? createSourceFileForEntry(file);
+  if (!sf) return;
   const reexp: ReexportInfo = { named: [], stars: [] };
   state.reexports.set(file.relPath, reexp);
   const bindings = new Map<string, { target: string | null; internal: boolean; imported: string }>();

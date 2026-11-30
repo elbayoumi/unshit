@@ -3,7 +3,7 @@ import type ts from 'typescript';
 export type Severity = 'error' | 'warn' | 'info';
 export type DetectorTier = 'structural' | 'heuristic';
 export type Fixability = 'safe' | 'unsafe' | 'ai' | 'manual';
-export type Category = 'css' | 'types' | 'i18n' | 'architecture' | 'slop' | 'duplication' | 'dead-code';
+export type Category = 'css' | 'types' | 'i18n' | 'architecture' | 'slop' | 'duplication' | 'dead-code' | 'performance';
 
 export type Result<T, E = string> =
   | { ok: true; value: T }
@@ -65,6 +65,15 @@ export interface StructureConfig {
   tangleMinFiles?: number;
 }
 
+export interface PluginConfig {
+  name: string;
+  command: string;
+  args?: string[];
+  extensions?: string[];
+  timeoutMs?: number;
+  enabled?: boolean;
+}
+
 export interface UnshitConfig {
   include: string[];
   exclude: string[];
@@ -79,6 +88,7 @@ export interface UnshitConfig {
   layers?: LayerRule[];
   unassignedLayer?: 'ignore' | 'warn';
   structure?: StructureConfig;
+  plugins?: PluginConfig[];
 }
 
 export interface DetectorContext {

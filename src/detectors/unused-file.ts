@@ -1,12 +1,15 @@
 import ts from 'typescript';
 import { join } from 'node:path';
 import type { Detector, DetectorContext, FileEntry, Finding } from '../contracts.js';
-import { isDeclarationFile } from '../core/declaration-file.js';
+import { createSourceFileForEntry } from '../walker.js';
+import { isDeclarationFile, runtimeSiblingsOf } from '../core/declaration-file.js';
+import { folderLoadedFiles } from '../core/dynamic-loaders.js';
 import { buildImportGraph, createTsSpecResolver } from '../core/import-graph.js';
 import { entryPointFileSet } from './dead-exports.js';
 import { collectModuleSpecs, safeReadText } from './deps-shared.js';
 import { collectPathLiteralRefTargets, resolveExactRef } from './path-literals.js';
 import { basenameOf, directoryOf as posixDirname } from '../core/project-paths.js';
+import { standaloneFiles } from './standalone-files.js';
 
 const TS_LIKE = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']);
 
@@ -93,7 +96,6 @@ function dynamicImportTargets(ctx: DetectorContext): Set<string> {
   const resolve = createTsSpecResolver(ctx);
   const targets = new Set<string>();
   for (const file of ctx.files) {
-    if (!file.sourceFile) continue;
     for (const spec of collectModuleSpecs(file)) {
       if (spec.kind !== 'dynamic-import') continue;
       const res = resolve(spec.text, file);
@@ -131,8 +133,9 @@ function typeOnlyImportTargets(ctx: DetectorContext): Set<string> {
     if (res.internal && res.target) targets.add(res.target);
   };
   for (const file of ctx.files) {
-    if (!file.sourceFile) continue;
-    for (const stmt of file.sourceFile.statements) {
+    const sf = file.sourceFile ?? createSourceFileForEntry(file);
+    if (!sf) continue;
+    for (const stmt of sf.statements) {
       if (ts.isImportDeclaration(stmt) && ts.isStringLiteral(stmt.moduleSpecifier)) {
         if (isAllTypeOnlyImport(stmt.importClause)) add(stmt.moduleSpecifier.text, file);
       } else if (ts.isExportDeclaration(stmt) && stmt.moduleSpecifier && ts.isStringLiteral(stmt.moduleSpecifier)) {
@@ -147,8 +150,10 @@ function typeOnlyImportTargets(ctx: DetectorContext): Set<string> {
  * Flags source files that no other scanned file imports (static, dynamic,
  * `require`, export-from or side-effect imports), that no scanned package.json
  * script or tooling config string literal points at, that no explicit relative
- * code-path literal passed to a call in a scanned JS/TS file resolves to, and
- * that are not entry points.
+ * code-path literal passed to a call in a scanned JS/TS file resolves to, that
+ * no folder loader (`readdir` plus computed `require`/`import()`) picks up, that
+ * neither start with a shebang nor sit in a package's `public/` folder, and that
+ * are not entry points.
  */
 export const unusedFileDetector: Detector = {
   id: 'ts/unused-file',
@@ -162,13 +167,21 @@ export const unusedFileDetector: Detector = {
     const entries = entryPointFileSet(ctx, ctx.files);
     const dynamic = dynamicImportTargets(ctx);
     const typeOnly = typeOnlyImportTargets(ctx);
+    const fileSet = new Set(ctx.files.map((f) => f.relPath));
+    for (const targets of [dynamic, typeOnly]) {
+      for (const target of [...targets]) {
+        for (const sibling of runtimeSiblingsOf(target, fileSet)) targets.add(sibling);
+      }
+    }
     const scriptRefs = collectScriptRefTargets(ctx);
     const configRefs = collectConfigRefTargets(ctx);
     const pathLitRefs = collectPathLiteralRefTargets(ctx);
+    const folderLoaded = folderLoadedFiles(ctx.files);
+    const standalone = standaloneFiles(ctx);
     const findings: Finding[] = [];
     for (const file of ctx.files) {
       if (!TS_LIKE.has(file.ext) || isDeclarationFile(file.relPath)) continue;
-      if (entries.has(file.relPath)) continue;
+      if (entries.has(file.relPath) || folderLoaded.has(file.relPath) || standalone.has(file.relPath)) continue;
       if (graph.incomingOf(file.relPath).length > 0 || dynamic.has(file.relPath) || typeOnly.has(file.relPath)) continue;
       if (scriptRefs.has(file.relPath) || configRefs.has(file.relPath) || pathLitRefs.has(file.relPath)) continue;
       findings.push({

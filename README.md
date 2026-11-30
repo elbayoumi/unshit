@@ -120,7 +120,7 @@ npx unshit fix . --apply --ai --runner opencode --model opencode/big-pickle
 | `unshit guard [path]` | Compare current scan against `unshit.baseline.json` | `--changed` (diff-only PR mode), `--lines` (changed lines only), `--base <ref>` |
 | `unshit pr [path]` | PR review: report only findings introduced on branch changes vs base, with fix suggestions | `--base <ref>`, `--format human\|markdown\|json` |
 | `unshit fix [path]` | Preview or apply deterministic + gated AI fixes | `--apply`, `--ai`, `--swarm`, `--abort`, `--runner opencode\|claude` |
-| `unshit hook [file]` | **Live AI Guardrail Hook** — blocks AI slop in real time (exits `2`) | `--stdin` (Claude Code `PreToolUse` / `PostToolUse` JSON) |
+| `unshit hook [file]` | **Live AI Guardrail Hook** — blocks AI slop in real time (exits `2`) | `--stdin` (Claude Code `PreToolUse` / `PostToolUse` JSON), `--record-activity` |
 | `unshit mcp` | Start stdio MCP server (`unshit_scan`, `unshit_score`, `unshit_guard`, `unshit_check_patch`, `unshit_explain_architecture`, `unshit_fix_preview`) | — |
 | `unshit note <rule> "text"` / `unshit notes` | Record local false-positive / improvement / scope-gap notes in `.unshit/feedback.jsonl`, then print a backlog grouped by rule | `--kind`, `--file`, `--json` |
 
@@ -186,6 +186,8 @@ Create `unshit.config.json` in your project root to customize thresholds, exclud
 ---
 
 ## CI & AI Agent Integration
+
+Add `--record-activity` to the hook invocation to opt in to a local JSONL log at `.unshit/hook-activity.jsonl` in the hook process's working directory. It records verdicts from evaluated edits, timestamps, the unshit version, and finding counts and rule IDs. Paths, code, prompts, session IDs, and model identity are omitted. Open or copy the file to inspect or export it, and remove it to clear the history. Recording failures leave the hook exit status unchanged.
 
 ### GitHub Actions (`unshit guard`)
 

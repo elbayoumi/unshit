@@ -1,5 +1,6 @@
 import ts from 'typescript';
 import type { FileEntry } from '../contracts.js';
+import { COMPONENT_EXTS, createComponentSourceFile } from '../core/component-script.js';
 
 export interface TokenUnit {
   norm: string;
@@ -22,6 +23,7 @@ const LOGIC_TOKENS = new Set([
 
 export function isTsLikeFile(file: FileEntry): boolean {
   return TS_EXTS.has(file.ext.toLowerCase())
+    || COMPONENT_EXTS.has(file.ext.toLowerCase())
     || (!file.ext && /\.[cm]?[jt]sx?$/i.test(file.relPath));
 }
 
@@ -87,7 +89,10 @@ function isLogicToken(kind: ts.SyntaxKind, raw: string): boolean {
 
 export function tokenize(file: FileEntry): TokenUnit[] {
   const sourceFile = file.sourceFile
-    ?? ts.createSourceFile(file.relPath, file.content, ts.ScriptTarget.Latest, false, scriptKindFor(file));
+    ?? (COMPONENT_EXTS.has(file.ext.toLowerCase())
+      ? createComponentSourceFile(ts, file.relPath, file.content)
+      : ts.createSourceFile(file.relPath, file.content, ts.ScriptTarget.Latest, false, scriptKindFor(file)));
+  if (!sourceFile) return [];
   const skips = collectSkipRanges(sourceFile);
   const scanner = ts.createScanner(ts.ScriptTarget.Latest, true, sourceFile.languageVariant, blankRanges(sourceFile.text, skips));
   const units: TokenUnit[] = [];

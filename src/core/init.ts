@@ -1,6 +1,7 @@
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DEFAULT_CONFIG, loadConfig } from '../config.js';
+import { runAutoBootstrap } from './auto-bootstrap.js';
 import { createBaseline } from './pinner.js';
 import { runScan } from './scanner.js';
 
@@ -155,8 +156,9 @@ async function ensureClaudeHook(rootDir: string): Promise<number> {
  * Bootstraps unshit config, the Claude Code guardrail hook, and a baseline snapshot.
  * Returns 0 on success and a non-zero exit code on failure.
  */
-export async function runInit(rootDir: string, options: { force?: boolean } = {}): Promise<number> {
+export async function runInit(rootDir: string, options: { force?: boolean; auto?: boolean } = {}): Promise<number> {
   const force = options.force === true;
+  const auto = options.auto === true;
   const configPath = join(rootDir, CONFIG_FILENAME);
   const baselinePath = join(rootDir, BASELINE_FILENAME);
 
@@ -166,6 +168,27 @@ export async function runInit(rootDir: string, options: { force?: boolean } = {}
       console.log(`[unshit init] Wrote ${configPath}.`);
     } else {
       console.log(`[unshit init] Kept existing ${configPath}.`);
+    }
+
+    if (auto) {
+      const config = await loadConfig(rootDir);
+      const bootstrap = await runAutoBootstrap(rootDir, config);
+      if (!bootstrap.ok) {
+        console.error(`[unshit init --auto] ${bootstrap.error}`);
+        return 2;
+      }
+      if (bootstrap.addedExtensions.length > 0 || bootstrap.addedPlugins.length > 0) {
+        await writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`, 'utf8');
+        console.log(
+          `[unshit init --auto] Validated and registered plugins (${bootstrap.addedPlugins.join(', ')}) ` +
+            `for extensions (${bootstrap.addedExtensions.join(', ')}) in ${configPath}.`,
+        );
+      } else {
+        console.log(
+          `[unshit init --auto] No new auto-bootstrap plugins needed ` +
+            `(unconfigured extensions seen: ${bootstrap.detectedExtensions.join(', ') || 'none'}).`,
+        );
+      }
     }
 
     const settingsCode = await ensureClaudeHook(rootDir);

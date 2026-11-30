@@ -1,8 +1,9 @@
 import type { Detector, DetectorContext, FileEntry, Finding, UnshitConfig } from '../contracts.js';
 import { BUILTIN_DETECTORS } from '../detectors/index.js';
-import { collectWorkspace } from '../walker.js';
+import { collectWorkspace, createSourceFileForEntry } from '../walker.js';
 import { FindingCache, hashContent, isCacheableDetector } from './cache.js';
 import { isWaived } from './finding-utils.js';
+import { runPlugins } from './plugin-runner.js';
 
 
 const DEEP_UNUSED_RULES = new Set(['ts/unused-export', 'ts/unused-type-export']);
@@ -44,6 +45,8 @@ export interface ScanResult {
 export interface ScanOptions {
   noCache?: boolean;
   deep?: boolean;
+  onlyFiles?: Set<string>;
+  allowPlugins?: boolean;
 }
 
 function splitDetectors(detectors: Detector[]): { cacheable: Detector[]; crossFile: Detector[] } {
@@ -75,11 +78,17 @@ function runPerFileDetectors(
       cache.set(contentHash, []);
       continue;
     }
-    const ctx: DetectorContext = { rootDir, config, files: [file], manifests };
-    const fileFindings: Finding[] = [];
-    for (const detector of cacheable) fileFindings.push(...detector.detect(ctx));
-    cache.set(contentHash, fileFindings);
-    raw.push(...fileFindings);
+    const parsed = createSourceFileForEntry(file);
+    if (parsed) file.sourceFile = parsed;
+    try {
+      const ctx: DetectorContext = { rootDir, config, files: [file], manifests };
+      const fileFindings: Finding[] = [];
+      for (const detector of cacheable) fileFindings.push(...detector.detect(ctx));
+      cache.set(contentHash, fileFindings);
+      raw.push(...fileFindings);
+    } finally {
+      if (parsed) file.sourceFile = undefined;
+    }
   }
   return raw;
 }
@@ -93,6 +102,7 @@ async function runCrossFileDetectors(
   crossFile: Detector[],
   options: ScanOptions,
 ): Promise<void> {
+  if (options.onlyFiles) return;
   let syntacticUnused: Detector[] = [];
   let crossFileRun = crossFile;
   if (options.deep) {
@@ -142,7 +152,10 @@ export async function runScan(
   extraDetectors: Detector[] = [],
   options: ScanOptions = {},
 ): Promise<ScanResult> {
-  const { files, manifests } = await collectWorkspace(rootDir, config);
+  const { files, manifests } = await collectWorkspace(rootDir, config, {
+    lazyAst: true,
+    onlyFiles: options.onlyFiles,
+  });
   const disabled = new Set(config.disabledRules);
   const detectors = [...BUILTIN_DETECTORS, ...extraDetectors].filter((d) => !disabled.has(d.id));
   const fileMap = new Map(files.map((f) => [f.relPath, f]));
@@ -151,6 +164,10 @@ export async function runScan(
   const cache = new FindingCache(rootDir, config, { noCache: options.noCache });
   const raw = runPerFileDetectors(files, manifests, rootDir, config, cacheable, cache);
   await runCrossFileDetectors(raw, files, manifests, rootDir, config, crossFile, options);
+  if (options.allowPlugins) {
+    const pluginFindings = await runPlugins(rootDir, config, files);
+    raw.push(...pluginFindings);
+  }
   cache.flush();
 
   const findings = dedupeAndSort(raw, fileMap);

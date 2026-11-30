@@ -1,5 +1,6 @@
 import ts from 'typescript';
 import type { FileEntry, Finding, Patch, TextEdit } from '../../contracts.js';
+import { createSourceFileForEntry } from '../../walker.js';
 import type { FixSkip } from './skip.js';
 import { skipCollector } from './skip.js';
 import { hasNoUnusedLocals } from './no-unused-locals.js';
@@ -269,7 +270,7 @@ export function planUnusedExportFixes(file: FileEntry, findings: Finding[]): Unu
   const { skipped, skip } = skipCollector(file.relPath);
   if (findings.length === 0) return { patches: [], skipped };
 
-  const sf = file.sourceFile;
+  const sf = file.sourceFile ?? createSourceFileForEntry(file);
   const isDeclarationFile = /\.d\.[cm]?ts$/.test(file.relPath);
   if (!sf || isDeclarationFile || !/\.[cm]?[jt]sx?$/.test(file.relPath)) {
     const reason = !sf

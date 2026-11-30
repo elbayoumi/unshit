@@ -1,5 +1,6 @@
 import ts from 'typescript';
 import type { FileEntry, Finding, Patch, TextEdit } from '../../contracts.js';
+import { createSourceFileForEntry } from '../../walker.js';
 import type { FixSkip } from './skip.js';
 import { skipCollector } from './skip.js';
 
@@ -161,7 +162,7 @@ export function planRedundantCatchFixes(file: FileEntry, findings: Finding[]): C
   if (findings.length === 0) return { patches: [], skipped: [] };
   const collector = skipCollector(file.relPath);
   const { skipped, skip } = collector;
-  const sf = file.sourceFile;
+  const sf = file.sourceFile ?? createSourceFileForEntry(file);
   if (!sf) {
     findings.forEach((finding) => skip(finding, 'no TypeScript AST available for this file'));
     return { patches: [], skipped };
