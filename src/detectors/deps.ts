@@ -101,7 +101,7 @@ export const unusedDependencyDetector: Detector = {
     };
     const buildGroups = (): Map<string, FileEntry[]> => {
       const groups = new Map<string, FileEntry[]>();
-      for (const file of ctx.files) {
+      for (const file of [...ctx.files, ...(ctx.usageSources ?? [])]) {
         if (/(^|\/)(docs|fixtures|__fixtures__|examples)\//.test(file.relPath)) continue;
         const owner = ownerOf(file.relPath);
         const list = groups.get(owner) ?? [];
@@ -111,7 +111,8 @@ export const unusedDependencyDetector: Detector = {
       return groups;
     };
     const groups = buildGroups();
-    const allUsed = collectUsedNames(collectModuleSpecsFromContext(ctx));
+    const usageOnly = new Set<FileEntry>(ctx.usageSources ?? []);
+    const allUsed = collectUsedNames(collectModuleSpecsFromContext({ ...ctx, files: [...ctx.files, ...(ctx.usageSources ?? [])] }));
     const workspaceNames = new Set<string>();
     for (const dir of groups.keys()) {
       const sub = dir ? readJson(ctx.rootDir, `${dir}/package.json`) : null;
@@ -145,7 +146,7 @@ export const unusedDependencyDetector: Detector = {
       const dirFiles = safeReaddirNames(pkgDirAbs);
       const configTexts = dirFiles.filter((f) => /(config|rc)(\.|$)/i.test(f) && !f.endsWith('.lock')).map((f) => safeReadText(join(pkgDirAbs, f)));
       const unusedRuntime = new Set<string>();
-      const otherFileTexts = files.filter((f) => !/(^|\/)package\.json$/.test(f.relPath)).map((f) => f.content);
+      const otherFileTexts = files.filter((f) => !usageOnly.has(f) && !/(^|\/)package\.json$/.test(f.relPath)).map((f) => f.content);
       const ownedManifests = (ctx.manifests ?? []).filter((m) => ownerOf(m) === dir && !/(^|\/)package\.json$/.test(m));
       const manifestTexts = ownedManifests.map((m) => safeReadText(join(ctx.rootDir, m)));
       const configured = (name: string): boolean =>
