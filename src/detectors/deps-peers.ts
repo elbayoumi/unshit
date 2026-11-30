@@ -136,6 +136,12 @@ function usesStyleLanguage(ctx: PeerContext, langs: readonly string[]): boolean 
   return ctx.files.some((f) => ext.test(f.relPath) || (/\.(vue|svelte|astro)$/i.test(f.relPath) && langAttr.test(f.content)));
 }
 
+/** A style compiler is used by the files it compiles, which no import names. */
+export function compilesOwnStyles(ctx: PeerContext, name: string): boolean {
+  const langs = PREPROCESSOR_LANGS[name];
+  return langs !== undefined && usesStyleLanguage(ctx, langs);
+}
+
 /**
  * Returns the names in `candidates` that some package in `providers` needs as
  * a peer (see the module comment for the rules).

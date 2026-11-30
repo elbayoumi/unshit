@@ -4,9 +4,14 @@ import type { Detector, DetectorContext, FileEntry, Finding } from '../contracts
 import {
   collectModuleSpecs, collectModuleSpecsFromContext, collectUsedNames,
   isBareSpec, isCommonTooling, isConfigFileNamed, keyLine, packageName,
-  readJson, safeReadText, safeReaddirNames, scriptsReference,
+  readJson, safeReadText, safeReaddirNames, commandsReference,
 } from './deps-shared.js';
-import { peerCredited, type ManifestCache } from './deps-peers.js';
+import {
+  binNames, eslintShorthandUsed, isImplicitlyRequired, manifestCommands,
+  mentionsString, mentionsToken, sharedConfigTexts, withoutCommentLines,
+  nodeModulesPaths,
+} from './deps-usage.js';
+import { compilesOwnStyles, peerCredited, type ManifestCache } from './deps-peers.js';
 
 /* ------------------------------------------------------------------ *
  * Package.json top-level config keys
@@ -114,17 +119,62 @@ export const unusedDependencyDetector: Detector = {
     const groups = buildGroups();
     const manifestCache: ManifestCache = new Map();
     const usageOnly = new Set<FileEntry>(ctx.usageSources ?? []);
-    const allUsed = collectUsedNames(collectModuleSpecsFromContext({ ...ctx, files: [...ctx.files, ...(ctx.usageSources ?? [])] }));
-    const workspaceNames = new Set<string>();
-    for (const dir of groups.keys()) {
-      const sub = dir ? readJson(ctx.rootDir, `${dir}/package.json`) : null;
-      if (sub && typeof sub.name === 'string') workspaceNames.add(sub.name);
+    // Every file counts as an importer, including those in directories that are not reported on.
+    const importedByDir = new Map<string, Set<string>>();
+    for (const file of [...ctx.files, ...(ctx.usageSources ?? [])]) {
+      const owner = ownerOf(file.relPath);
+      const names = importedByDir.get(owner) ?? new Set<string>();
+      // `node:test` is the built-in module, never the `test` package.
+      const specs = collectModuleSpecsFromContext({ ...ctx, files: [file] }).filter((spec) => !spec.text.startsWith('node:'));
+      for (const name of collectUsedNames(specs)) names.add(name);
+      for (const name of nodeModulesPaths(file.content)) names.add(name);
+      importedByDir.set(owner, names);
     }
+    const manifests = new Map<string, Record<string, unknown>>();
+    for (const dir of new Set<string>(['', ...importedByDir.keys()])) {
+      const manifest = readJson(ctx.rootDir, dir ? `${dir}/package.json` : 'package.json');
+      if (manifest) manifests.set(dir, manifest);
+    }
+    const workspaces = new Map<string, string>();
+    for (const [dir, manifest] of manifests) {
+      if (dir && typeof manifest.name === 'string') workspaces.set(manifest.name, join(ctx.rootDir, dir));
+    }
+    const declares = (dir: string, name: string): boolean => {
+      const manifest = manifests.get(dir);
+      return manifest !== undefined && (['dependencies', 'devDependencies', 'optionalDependencies'] as const)
+        .some((section) => Object.hasOwn((manifest[section] ?? {}) as object, name));
+    };
+    /** The package a use in `dir` resolves to: the nearest one, up to the root, that declares `name`. */
+    const providerOf = (dir: string, name: string): string | null => {
+      for (let current = dir; ; current = current.includes('/') ? current.slice(0, current.lastIndexOf('/')) : '') {
+        if (declares(current, name)) return current;
+        if (current === '') return null;
+      }
+    };
+    // An import no ancestor declares may be served by any package that does, so it counts for all of them.
+    const importedFrom = (dir: string, name: string): boolean => {
+      for (const [importer, names] of importedByDir) {
+        if (!names.has(name)) continue;
+        // A package importing its own name says nothing about those that depend on it.
+        if (importer !== dir && manifests.get(importer)?.name === name) continue;
+        const provider = providerOf(importer, name);
+        if (importer === dir || provider === dir || provider === null) return true;
+      }
+      return false;
+    };
+    /** A command in another package that falls back to this one's copy. */
+    const commandFrom = (dir: string, name: string, bins: readonly string[]): boolean => {
+      for (const [other, manifest] of manifests) {
+        if (other === dir || providerOf(other, name) !== dir) continue;
+        if (commandsReference(manifestCommands(manifest), (manifest.scripts ?? {}) as Record<string, unknown>, name, bins)) return true;
+      }
+      return false;
+    };
     const workflowTexts = (): string[] => {
       const out: string[] = [];
       try {
         for (const entry of readdirSync(join(ctx.rootDir, '.github', 'workflows'), { withFileTypes: true })) {
-          if (entry.isFile() && /\.ya?ml$/i.test(entry.name)) out.push(safeReadText(join(ctx.rootDir, '.github', 'workflows', entry.name)));
+          if (entry.isFile() && /\.ya?ml$/i.test(entry.name)) out.push(withoutCommentLines(entry.name, safeReadText(join(ctx.rootDir, '.github', 'workflows', entry.name))));
         }
       } catch { /* no workflows */ }
       return out;
@@ -142,11 +192,19 @@ export const unusedDependencyDetector: Detector = {
     };
     const rootPkg = readJson(ctx.rootDir, 'package.json');
     const unusedInDir = (dir: string, pkg: Record<string, unknown>, files: FileEntry[], deps: Map<string, unknown>, root: Record<string, unknown> | null): Set<string> => {
-      const used = dir === '' ? allUsed : collectUsedNames(files.flatMap((f) => collectModuleSpecsFromContext({ ...ctx, files: [f] })));
-      const scripts = (pkg.scripts && typeof pkg.scripts === 'object' && !Array.isArray(pkg.scripts)) ? pkg.scripts as Record<string, unknown> : undefined;
+      const used = new Set([...deps.keys()].filter((name) => importedFrom(dir, name)));
+      const scripts = (pkg.scripts && typeof pkg.scripts === 'object' && !Array.isArray(pkg.scripts)) ? pkg.scripts as Record<string, unknown> : {};
+      const commands = manifestCommands(pkg);
       const pkgDirAbs = join(ctx.rootDir, dir);
       const dirFiles = safeReaddirNames(pkgDirAbs);
-      const configTexts = dirFiles.filter((f) => /(config|rc)(\.|$)/i.test(f) && !f.endsWith('.lock')).map((f) => safeReadText(join(pkgDirAbs, f)));
+      const configNames = dirFiles.filter((f) => /(config|rc)(\.|$)/i.test(f) && !f.endsWith('.lock'));
+      const ownConfigTexts = configNames.map((f) => withoutCommentLines(f, safeReadText(join(pkgDirAbs, f))));
+      const configTexts = [...ownConfigTexts, ...sharedConfigTexts(ownConfigTexts, workspaces)];
+      const eslintTexts = [
+        ...configTexts.filter((_, i) => /eslint/i.test(configNames[i] ?? '')),
+        JSON.stringify(pkg.eslintConfig ?? ''),
+      ];
+      const declared = new Set(deps.keys());
       const unusedRuntime = new Set<string>();
       const otherFileTexts = files.filter((f) => !usageOnly.has(f) && !/(^|\/)package\.json$/.test(f.relPath)).map((f) => f.content);
       const ownedManifests = (ctx.manifests ?? []).filter((m) => ownerOf(m) === dir && !/(^|\/)package\.json$/.test(m));
@@ -154,13 +212,18 @@ export const unusedDependencyDetector: Detector = {
       const configured = (name: string): boolean =>
         configuredByTopLevelKey(pkg, name) || (dir !== '' && root !== null && configuredByTopLevelKey(root, name));
       const referencedElsewhere = (name: string): boolean =>
-        configTexts.some((t) => t.includes(name))
-        || workflows.some((t) => t.includes(name))
-        || otherFileTexts.some((t) => t.includes(name))
-        || manifestTexts.some((t) => t.includes(name));
+        configTexts.some((t) => mentionsToken(t, name))
+        || workflows.some((t) => mentionsToken(t, name))
+        || otherFileTexts.some((t) => mentionsString(t, name))
+        || manifestTexts.some((t) => mentionsToken(t, name));
       for (const name of deps.keys()) {
         if (isCommonTooling(name) || name.startsWith('@types/')) continue;
-        if (used.has(name) || scriptsReference(scripts, name)) continue;
+        if (used.has(name)) continue;
+        const bins = binNames(name, pkgDirAbs, ctx.rootDir);
+        if (commandsReference(commands, scripts, name, bins) || commandFrom(dir, name, bins)) continue;
+        if (isImplicitlyRequired(name, { declared, commands, configTexts })) continue;
+        if (eslintShorthandUsed(name, eslintTexts)) continue;
+        if (compilesOwnStyles({ rootDir: ctx.rootDir, pkgDirAbs, files, manifestCache }, name)) continue;
         if (configured(name)) continue;
         if (dirFiles.some((f) => isConfigFileNamed(f, name))) continue;
         if (referencedElsewhere(name)) continue;
@@ -204,7 +267,7 @@ export const unusedDependencyDetector: Detector = {
         if (!pos) continue;
         findings.push({
           ruleId: this.id, category: 'dead-code', tier: 'structural', severity: 'warn', fixability: 'manual',
-          confidence: workspaceNames.has(name) ? 0.7 : 0.85, file: rel, span: pos,
+          confidence: workspaces.has(name) ? 0.7 : 0.85, file: rel, span: pos,
           message: `Dependency \`${name}\` is never imported, required or referenced by name in scripts${dir ? ` of ${dir}` : ''}.`,
           evidence: name,
         });

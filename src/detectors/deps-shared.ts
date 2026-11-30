@@ -3,6 +3,7 @@ import { builtinModules } from 'node:module';
 import { join } from 'node:path';
 import ts from 'typescript';
 import type { Detector, DetectorContext, FileEntry, Finding } from '../contracts.js';
+import { mentionsToken } from './deps-usage.js';
 
 /* ------------------------------------------------------------------ *
  * Shared helpers
@@ -251,15 +252,23 @@ export function scriptInvokesCommand(value: string, command: string): boolean {
   return false;
 }
 
-export function scriptsReference(scripts: Record<string, unknown> | undefined, name: string): boolean {
-  if (!scripts) return false;
-  const values = Object.values(scripts).filter((value): value is string => typeof value === 'string');
-  if (values.some((value) => value.includes(name))) return true;
+/**
+ * True when a command names the package or runs one of its binaries. `scripts`
+ * rules out `yarn x` / `pnpm x` that run a script called `x`.
+ */
+export function commandsReference(
+  commands: readonly string[],
+  scripts: Record<string, unknown>,
+  name: string,
+  bins: readonly string[],
+): boolean {
+  if (commands.some((value) => mentionsToken(value, name))) return true;
   // `webpack-cli` ships the `webpack` binary: a script that runs the `webpack`
   // command requires `webpack-cli`, even when the package name never appears.
-  if (name === WEBPACK_CLI_PACKAGE && !Object.hasOwn(scripts, WEBPACK_COMMAND)
-    && values.some((value) => scriptInvokesCommand(value, WEBPACK_COMMAND))) return true;
-  return false;
+  const provided = name === WEBPACK_CLI_PACKAGE ? [...bins, WEBPACK_COMMAND] : bins;
+  return provided.some((bin) => !Object.hasOwn(scripts, bin)
+    // `dotenv -c -- biome check` runs `biome` after the wrapper's `--`.
+    && commands.some((value) => value.split(/\s--\s/).some((part) => scriptInvokesCommand(part, bin))));
 }
 
 /** Dep referenced by name in a root config-file name, e.g. `xo.config.js` → dep `xo`. */
