@@ -69,30 +69,137 @@ export function resolveSpecToFile(dirRel: string, spec: string, fileSet: Set<str
   return null;
 }
 
+/** Prefix used in consumed sets: `${TYPE_MARK}Name` consumes `Name` only if it is a type export. */
+export const TYPE_MARK = 'type:';
+/** Consumes every type export of a file (but no value export). */
+export const TYPES_STAR = `${TYPE_MARK}*`;
+/** Consumes every value export of a file (but no type export). */
+export const VALUES_STAR = 'value:*';
+
+const TARGET_EXT_RE = /\.(d\.)?[cm]?[jt]sx?$/;
+const DECL_TARGET_RE = /\.d\.[cm]?ts$/;
+const TEST_PATH_RE = /(^|\/)(tests?|__tests__|__mocks__|e2e)\/|\.(test|spec|stories)\.[cm]?[jt]sx?$/;
+
+interface PkgTarget { target: string; typesOnly: boolean }
+
+function collectPkgTargets(pkg: Record<string, unknown>): PkgTarget[] {
+  const out: PkgTarget[] = [];
+  const walk = (value: unknown, typesCond: boolean): void => {
+    if (typeof value === 'string') out.push({ target: value, typesOnly: typesCond || DECL_TARGET_RE.test(value) });
+    else if (Array.isArray(value)) for (const v of value) walk(v, typesCond);
+    else if (value && typeof value === 'object') {
+      for (const [k, v] of Object.entries(value)) walk(v, typesCond || k === 'types' || k === 'typings');
+    }
+  };
+  for (const key of PKG_TARGET_KEYS) walk(pkg[key], key === 'types' || key === 'typings');
+  return out;
+}
+
+/**
+ * Source directories (relative to the repo root, no trailing slash, '' for root) that a
+ * build-output path prefix such as `dist/types/element/src/` most likely mirrors. Tries the
+ * longest segment suffixes first, under the package dir and its `src/`, so
+ * `dist/types/<pkg>/src/` maps to `<pkg dir>/src/` and `dist/` maps to `src/` when it exists.
+ */
+function sourcePrefixCandidates(dir: string, segments: string[]): string[] {
+  const join2 = (a: string, b: string): string => (a && b ? `${a}/${b}` : a || b);
+  const out: string[] = [];
+  const parent = dir ? posixDirname(dir) : null;
+  for (let i = 0; i <= segments.length; i++) {
+    const rest = segments.slice(i).join('/');
+    if (rest) {
+      out.push(join2(dir, rest), join2(join2(dir, 'src'), rest));
+      // Sibling workspace package bundled into this one: `dist/types/<sibling>/src/`.
+      if (parent !== null && rest.includes('/')) out.push(join2(parent, rest));
+    }
+    else out.push(join2(dir, 'src'), dir);
+  }
+  return [...new Set(out)];
+}
+
+function isSourceFile(rel: string): boolean {
+  return TARGET_EXT_RE.test(rel) && !DECL_TARGET_RE.test(rel);
+}
+
+function hasFileUnder(files: Set<string>, prefix: string): boolean {
+  const p = prefix ? `${prefix}/` : '';
+  for (const f of files) if (f.startsWith(p) && isSourceFile(f)) return true;
+  return false;
+}
+
+/** Maps one wildcard export target (`./dist/types/x/*.d.ts`) to the source files it publishes. */
+function wildcardTargetFiles(files: Set<string>, dir: string, target: string): string[] {
+  const clean = target.replace(/^\.\//, '');
+  const star = clean.indexOf('*');
+  if (star === -1 || clean.indexOf('*', star + 1) !== -1) return [];
+  const before = clean.slice(0, star);
+  const slash = before.lastIndexOf('/');
+  const prefixDir = slash === -1 ? '' : before.slice(0, slash);
+  const namePrefix = slash === -1 ? before : before.slice(slash + 1);
+  const after = clean.slice(star + 1).replace(TARGET_EXT_RE, '');
+  const segments = prefixDir ? prefixDir.split('/') : [];
+  const root = sourcePrefixCandidates(dir, segments).find((c) => hasFileUnder(files, c));
+  if (root === undefined) return [];
+  const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`^${esc(root ? `${root}/` : '')}${esc(namePrefix)}.+${esc(after)}$`);
+  const out: string[] = [];
+  for (const f of files) {
+    // Test code is not shipped even when a wildcard would match its path.
+    if (!isSourceFile(f) || TEST_PATH_RE.test(f)) continue;
+    if (re.test(f.replace(TARGET_EXT_RE, ''))) out.push(f);
+  }
+  return out;
+}
+
+function addExplicitTarget(entries: Set<string>, files: Set<string>, dir: string, target: string, published: boolean): void {
+  const clean = target.replace(/^\.\//, '').replace(TARGET_EXT_RE, '');
+  const stripped = clean.replace(/^(dist|build|lib|out)\//, '');
+  const variants = [clean, stripped, `src/${stripped}`];
+  let found = false;
+  for (const variant of variants) {
+    const base = dir ? `${dir}/${variant}` : variant;
+    for (const ext of PKG_EXTS) {
+      const candidate = base + ext;
+      if (files.has(candidate)) { entries.add(candidate); found = true; }
+    }
+  }
+  if (found || !published) return;
+  // Published build output such as `dist/types/<pkg>/src/foo.d.ts` or `dist/dev/foo.js`:
+  // fall back to the longest source path suffix that exists.
+  const segments = clean.split('/');
+  const name = segments.pop() ?? '';
+  for (const prefix of sourcePrefixCandidates(dir, segments)) {
+    const base = prefix ? `${prefix}/${name}` : name;
+    const hit = PKG_EXTS.map((ext) => base + ext).find((c) => files.has(c));
+    if (hit) { entries.add(hit); return; }
+  }
+}
+
+/**
+ * Adds the files a package.json publishes. `entries` receives files whose every export is
+ * public; `typeEntries` receives files published only through a types-only wildcard subpath
+ * (`"./*": { "types": "./dist/types/*.d.ts" }`), whose type exports are public but whose values
+ * cannot be loaded at runtime. Wildcards and build-output path fallbacks apply only to
+ * packages that are not `private`, since only those have a public API to protect.
+ */
 export function addPkgEntryTargets(
   entries: Set<string>,
   files: Set<string>,
   dir: string,
   pkg: Record<string, unknown>,
+  typeEntries?: Set<string>,
 ): void {
-  const targets: string[] = [];
-  const walk = (value: unknown): void => {
-    if (typeof value === 'string') targets.push(value);
-    else if (Array.isArray(value)) value.forEach(walk);
-    else if (value && typeof value === 'object') Object.values(value).forEach(walk);
-  };
-  for (const key of PKG_TARGET_KEYS) walk(pkg[key]);
-
-  for (const target of targets) {
-    const clean = target.replace(/^\.\//, '').replace(/\.(d\.)?[cm]?[jt]sx?$/, '');
-    const stripped = clean.replace(/^(dist|build|lib|out)\//, '');
-    const variants = [clean, stripped, `src/${stripped}`];
-    for (const variant of variants) {
-      const base = dir ? `${dir}/${variant}` : variant;
-      for (const ext of PKG_EXTS) {
-        const candidate = base + ext;
-        if (files.has(candidate)) entries.add(candidate);
-      }
+  const published = pkg.private !== true;
+  for (const { target, typesOnly } of collectPkgTargets(pkg)) {
+    if (!target.includes('*')) {
+      addExplicitTarget(entries, files, dir, target, published);
+      continue;
+    }
+    if (!published) continue;
+    const matched = wildcardTargetFiles(files, dir, target);
+    for (const f of matched) {
+      if (!typesOnly) entries.add(f);
+      else typeEntries?.add(f);
     }
   }
 }
