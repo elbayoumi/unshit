@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-11-30
+
 ### Added
 - `db/query-in-loop` (performance/warn/structural, manual, warning-only): flags ORM query calls executed inside loops, including Prisma client/model methods and `$queryRaw`, TypeORM repository/manager/query-builder calls, and Drizzle select/insert/update/delete/execute/query patterns. Suggests batching outside the loop; early-return loops are reported at lower confidence.
 - `unshit init --auto` and opt-in `config.plugins[]` support (`php-validator`, `shell-validator`, and custom external validators), validated with fixtures before registration.
@@ -212,7 +214,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 - npm package metadata.
 
-[Unreleased]: https://github.com/elbayoumi/unshit/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/elbayoumi/unshit/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/elbayoumi/unshit/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/elbayoumi/unshit/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/elbayoumi/unshit/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/elbayoumi/unshit/compare/v0.5.1...v0.6.0
