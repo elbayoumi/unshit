@@ -6,6 +6,7 @@ import { buildImportGraph, createTsSpecResolver } from '../core/import-graph.js'
 import { entryPointFileSet } from './dead-exports.js';
 import { collectModuleSpecs, safeReadText } from './deps-shared.js';
 import { collectPathLiteralRefTargets, resolveExactRef } from './path-literals.js';
+import { collectIndirectRefTargets } from './unused-file-refs.js';
 import { basenameOf, directoryOf as posixDirname } from '../core/project-paths.js';
 
 const TS_LIKE = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']);
@@ -185,12 +186,14 @@ export const unusedFileDetector: Detector = {
     const scriptRefs = collectScriptRefTargets(ctx);
     const configRefs = collectConfigRefTargets(ctx);
     const pathLitRefs = collectPathLiteralRefTargets(ctx);
+    const isReferenced = (rel: string): boolean => entries.has(rel)
+      || graph.incomingOf(rel).length > 0 || dynamic.has(rel) || typeOnly.has(rel)
+      || scriptRefs.has(rel) || configRefs.has(rel) || pathLitRefs.has(rel);
+    const indirect = collectIndirectRefTargets(ctx, isReferenced);
     const findings: Finding[] = [];
     for (const file of ctx.files) {
       if (!TS_LIKE.has(file.ext) || isDeclarationFile(file.relPath)) continue;
-      if (entries.has(file.relPath)) continue;
-      if (graph.incomingOf(file.relPath).length > 0 || dynamic.has(file.relPath) || typeOnly.has(file.relPath)) continue;
-      if (scriptRefs.has(file.relPath) || configRefs.has(file.relPath) || pathLitRefs.has(file.relPath)) continue;
+      if (isReferenced(file.relPath) || indirect.has(file.relPath)) continue;
       findings.push({
         ruleId: this.id,
         category: 'dead-code',
