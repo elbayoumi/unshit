@@ -18,9 +18,10 @@ import { dirname, join, relative, resolve } from 'node:path';
 
 type Json = Record<string, unknown>;
 
-const manifestCache = new Map<string, Json | null>();
+/** Parsed manifests for one detector run; a longer-lived cache would go stale after an install. */
+export type ManifestCache = Map<string, Json | null>;
 
-function readManifest(path: string): Json | null {
+function readManifest(path: string, manifestCache: ManifestCache): Json | null {
   if (manifestCache.has(path)) return manifestCache.get(path)!;
   let value: Json | null = null;
   try {
@@ -32,12 +33,12 @@ function readManifest(path: string): Json | null {
 }
 
 /** Finds `node_modules/<name>` from `fromDir` up to and including `rootDir`. */
-export function resolveInstalledPackage(name: string, fromDir: string, rootDir: string): { dir: string; pkg: Json } | null {
+function resolveInstalledPackage(name: string, fromDir: string, rootDir: string, cache: ManifestCache): { dir: string; pkg: Json } | null {
   const root = resolve(rootDir);
   let dir = resolve(fromDir);
   for (;;) {
     const candidate = join(dir, 'node_modules', name);
-    const pkg = readManifest(join(candidate, 'package.json'));
+    const pkg = readManifest(join(candidate, 'package.json'), cache);
     if (pkg) return { dir: candidate, pkg };
     const rel = relative(root, dir);
     if (rel === '' || rel.startsWith('..')) return null;
@@ -126,6 +127,7 @@ export interface PeerContext {
   pkgDirAbs: string;
   /** Relative paths and contents of the files owned by that package. */
   files: ReadonlyArray<{ relPath: string; content: string }>;
+  manifestCache: ManifestCache;
 }
 
 function usesStyleLanguage(ctx: PeerContext, langs: readonly string[]): boolean {
@@ -142,7 +144,7 @@ export function peerCredited(ctx: PeerContext, providers: Iterable<string>, cand
   const credited = new Set<string>();
   if (candidates.size === 0) return credited;
   for (const provider of providers) {
-    const installed = resolveInstalledPackage(provider, ctx.pkgDirAbs, ctx.rootDir);
+    const installed = resolveInstalledPackage(provider, ctx.pkgDirAbs, ctx.rootDir, ctx.manifestCache);
     if (!installed) continue;
     const peers = objectField(installed.pkg, 'peerDependencies');
     if (!peers) continue;

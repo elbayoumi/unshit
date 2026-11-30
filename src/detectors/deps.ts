@@ -6,7 +6,7 @@ import {
   isBareSpec, isCommonTooling, isConfigFileNamed, keyLine, packageName,
   readJson, safeReadText, safeReaddirNames, scriptsReference,
 } from './deps-shared.js';
-import { peerCredited } from './deps-peers.js';
+import { peerCredited, type ManifestCache } from './deps-peers.js';
 
 /* ------------------------------------------------------------------ *
  * Package.json top-level config keys
@@ -112,6 +112,7 @@ export const unusedDependencyDetector: Detector = {
       return groups;
     };
     const groups = buildGroups();
+    const manifestCache: ManifestCache = new Map();
     const usageOnly = new Set<FileEntry>(ctx.usageSources ?? []);
     const allUsed = collectUsedNames(collectModuleSpecsFromContext({ ...ctx, files: [...ctx.files, ...(ctx.usageSources ?? [])] }));
     const workspaceNames = new Set<string>();
@@ -174,7 +175,7 @@ export const unusedDependencyDetector: Detector = {
       const creditPeers = (): void => {
         for (;;) {
           const providers = [...deps.keys()].filter((n) => !unusedRuntime.has(n));
-          const credited = peerCredited({ rootDir: ctx.rootDir, pkgDirAbs, files }, providers, new Set(unusedRuntime));
+          const credited = peerCredited({ rootDir: ctx.rootDir, pkgDirAbs, files, manifestCache }, providers, new Set(unusedRuntime));
           if (credited.size === 0) return;
           for (const name of credited) { unusedRuntime.delete(name); peerOnly.add(name); }
         }

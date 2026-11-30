@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import type { DetectorContext, FileEntry } from '../../contracts.js';
+import { matchesExclude } from '../../core/exclude.js';
 import {
   safeReaddir,
   readManifest,
@@ -29,7 +30,7 @@ function diskManifestFiles(ctx: DetectorContext): Set<string> {
       if (entry.name === 'node_modules' || entry.name === '.git') continue;
       const full = join(dir, entry.name);
       const rel = relative(ctx.rootDir, full).replaceAll('\\', '/');
-      if (ctx.config.exclude.some((ex) => ex.includes('/') ? rel === ex || rel.startsWith(`${ex}/`) : entry.name === ex)) continue;
+      if (matchesExclude(rel, entry.name, ctx.config.exclude)) continue;
       if (entry.isDirectory()) walk(full);
       else if (entry.isFile() && DISK_MANIFEST_NAMES.has(entry.name)) out.add(rel);
     }

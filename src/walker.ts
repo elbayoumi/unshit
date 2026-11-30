@@ -3,6 +3,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { extname, join, relative } from 'node:path';
 import ts from 'typescript';
 import type { FileEntry, UnshitConfig } from './contracts.js';
+import { matchesExclude } from './core/exclude.js';
 
 const TS_EXTS = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']);
 const GENERATED_FILE_RE = /\.min\.(?:css|[cm]?js)$|\.bundle\.js$|\.(?:g|freezed|gr)\.dart$|_pb2(?:_grpc)?\.py$/i;
@@ -169,18 +170,8 @@ function isIgnored(fullPath: string, isDirectory: boolean, scopes: IgnoreScope[]
 
 const VENDORED_DIR_RE = /(^|\/)static\/(lib|vendor)$/;
 
-/**
- * An exclude with a `/` is a root-relative path prefix; a leading `/` only
- * anchors it to the root (`/storage` excludes `storage/` but not
- * `src/lib/storage/`). Any other exclude matches an entry name at any depth.
- */
 function isExcludedByConfig(rel: string, name: string, excludes: string[]): boolean {
-  if (VENDORED_DIR_RE.test(rel)) return true;
-  return excludes.some((raw) => {
-    if (!raw.includes('/')) return name === raw;
-    const exclude = raw.replace(/^\/+/, '').replace(/\/+$/, '');
-    return exclude.length > 0 && (rel === exclude || rel.startsWith(`${exclude}/`));
-  });
+  return VENDORED_DIR_RE.test(rel) || matchesExclude(rel, name, excludes);
 }
 
 interface WalkState {
