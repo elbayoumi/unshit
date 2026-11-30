@@ -38,7 +38,7 @@ function diskManifestFiles(ctx: DetectorContext): Set<string> {
   return out;
 }
 
-function manifestEntryFiles(ctx: DetectorContext, files: Set<string>): Set<string> {
+function manifestEntryFiles(ctx: DetectorContext, files: Set<string>, typeEntries: Set<string>): Set<string> {
   const entries = new Set<string>();
   const rels = new Set<string>(ctx.manifests ?? []);
   rels.add('package.json');
@@ -47,7 +47,7 @@ function manifestEntryFiles(ctx: DetectorContext, files: Set<string>): Set<strin
     const pkg = readManifest(ctx.rootDir, rel);
     if (!pkg) continue;
     const dir = posixDirname(rel);
-    addPkgEntryTargets(entries, files, dir, pkg);
+    addPkgEntryTargets(entries, files, dir, pkg, typeEntries);
     addScriptEntryTargets(entries, files, dir, pkg);
   }
   return entries;
@@ -158,26 +158,50 @@ function workflowScriptEntryFiles(ctx: DetectorContext, files: Set<string>): Set
 }
 
 const entryCache = new WeakMap<DetectorContext, Set<string>>();
+const typeEntryCache = new WeakMap<DetectorContext, Set<string>>();
+const valueOnlyEntryCache = new WeakMap<DetectorContext, Set<string>>();
+
+/** Files whose type exports (only) are published, e.g. through a types-only wildcard subpath. */
+export function typeEntryPointFileSet(ctx: DetectorContext, files: FileEntry[]): Set<string> {
+  entryPointFileSet(ctx, files);
+  return typeEntryCache.get(ctx) ?? new Set();
+}
+
+/**
+ * Entry points found only by a runtime convention (framework route/server dirs, plugins, test
+ * conventions). A framework or runner loads their values, but nothing outside the repository
+ * can import their types, so their type exports still need an in-repo consumer.
+ */
+export function valueOnlyEntryPointFileSet(ctx: DetectorContext, files: FileEntry[]): Set<string> {
+  entryPointFileSet(ctx, files);
+  return valueOnlyEntryCache.get(ctx) ?? new Set();
+}
 
 export function entryPointFileSet(ctx: DetectorContext, files: FileEntry[]): Set<string> {
   const cached = entryCache.get(ctx);
   if (cached) return cached;
   const fileSet = new Set(files.map((f) => f.relPath));
+  const typeEntries = new Set<string>();
+  typeEntryCache.set(ctx, typeEntries);
   const entries = new Set<string>([
-    ...manifestEntryFiles(ctx, fileSet),
+    ...manifestEntryFiles(ctx, fileSet, typeEntries),
     ...configSetupEntryFiles(files, fileSet),
     ...moduleMapperEntryFiles(files),
     ...htmlScriptEntryFiles(ctx, fileSet),
     ...workflowScriptEntryFiles(ctx, fileSet),
   ]);
+  const valueOnly = new Set<string>();
   for (const file of files) {
-    if (isRootEntry(file.relPath)
-      || isPluginOrIntegrationFile(file.relPath)
+    if (entries.has(file.relPath) || isRootEntry(file.relPath)) {
+      entries.add(file.relPath);
+    } else if (isPluginOrIntegrationFile(file.relPath)
       || isFrameworkEntryPath(file.relPath)
       || isTestConventionEntry(file.relPath)) {
       entries.add(file.relPath);
+      valueOnly.add(file.relPath);
     }
   }
+  valueOnlyEntryCache.set(ctx, valueOnly);
   entryCache.set(ctx, entries);
   return entries;
 }

@@ -36,6 +36,8 @@ export interface AnalysisState {
   resolveFile: ReturnType<typeof createTsSpecResolver>;
   fileSet: Set<string>;
   entryPoints: Set<string>;
+  typeEntryPoints: Set<string>;
+  valueOnlyEntryPoints: Set<string>;
   decls: ExportDecl[];
   consumed: Map<string, Set<string>>;
   fuzzy: Set<string>;
@@ -318,7 +320,6 @@ export function recordExports(fa: FileAnalysis): void {
   const seen = new Set<string>();
   const record = (nameNode: ts.Node, exported: string, local: string, isTypeOnly: boolean, isListed: boolean, isDefault = false): void => {
     if (isAppRouterFile && FRAMEWORK_EXPORTS.has(exported)) return;
-    if (isTypeOnly && /Props$/.test(exported)) return;
     const key = `${exported}::${isTypeOnly ? 'T' : 'V'}`;
     if (seen.has(key)) return;
     seen.add(key);
