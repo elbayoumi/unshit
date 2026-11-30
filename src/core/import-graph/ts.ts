@@ -18,6 +18,10 @@ export function loadTsConfigInfo(
   rootDir: string,
   configCache: Map<string, TsConfigInfo>,
 ): TsConfigInfo {
+  // Every file of a directory shares a config, so the walk up runs once per directory.
+  const dirKey = `<dir:${path.resolve(rootDir)}>${path.resolve(startDir)}`;
+  const known = configCache.get(dirKey);
+  if (known) return known;
   const tsconfigPath = findNearestConfigFile(path.resolve(startDir), rootDir, 'tsconfig.json');
   const jsconfigPath = tsconfigPath
     ? null
@@ -25,7 +29,10 @@ export function loadTsConfigInfo(
   const configPath = tsconfigPath ?? jsconfigPath;
   const cacheKey = configPath ?? `<none:${path.resolve(rootDir)}>`;
   const cached = configCache.get(cacheKey);
-  if (cached) return cached;
+  if (cached) {
+    configCache.set(dirKey, cached);
+    return cached;
+  }
 
   let info: TsConfigInfo;
   if (!configPath) {
@@ -49,6 +56,7 @@ export function loadTsConfigInfo(
     info = { configPath, options, pathPatterns: Object.keys(options.paths ?? {}) };
   }
   configCache.set(cacheKey, info);
+  configCache.set(dirKey, info);
   return info;
 }
 

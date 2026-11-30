@@ -1,5 +1,6 @@
 import type { Detector, DetectorContext, Finding } from '../contracts.js';
 import { isTsLikeFile, tokenize, type TokenUnit } from './clones-tokenize.js';
+import { WindowIndex } from './clones-windows.js';
 
 interface CloneWindow {
   file: string;
@@ -46,19 +47,16 @@ function buildLogicPrefix(tokens: TokenUnit[]): number[] {
 
 function addTokenWindows(
   file: string,
-  tokens: TokenUnit[],
+  tokens: ReturnType<typeof tokenize>,
   logicPrefix: number[],
   windowSize: number,
-  buckets: Map<string, CloneWindow[]>,
+  index: WindowIndex<CloneWindow>,
 ): void {
-  for (let i = 0; i <= tokens.length - windowSize; i += 1) {
+  index.addStream(tokens, (i) => {
     const end = i + windowSize;
-    if (logicPrefix[end]! - logicPrefix[i]! < LOGIC_DENSITY_MIN) continue;
-    const signature = tokens.slice(i, end).map((token) => token.norm).join(' ');
-    const list = buckets.get(signature) ?? [];
-    list.push({ file, startLine: tokens[i]!.line, endLine: tokens[end - 1]!.line, startToken: i, endToken: end });
-    buckets.set(signature, list);
-  }
+    if (logicPrefix[end]! - logicPrefix[i]! < LOGIC_DENSITY_MIN) return undefined;
+    return { file, startLine: tokens[i]!.line, endLine: tokens[end - 1]!.line, startToken: i, endToken: end };
+  });
 }
 
 function recordSameFilePair(
@@ -189,7 +187,7 @@ export const duplicateBlockDetector: Detector = {
   description: 'Detects copy-pasted structural token blocks across and within source files.',
   detect(ctx: DetectorContext): Finding[] {
     const windowSize = Math.max(1, Math.floor(ctx.config.cloneMinTokens));
-    const buckets = new Map<string, CloneWindow[]>();
+    const index = new WindowIndex<CloneWindow>(windowSize);
     const logicByFile = new Map<string, number[]>();
 
     for (const file of ctx.files) {
@@ -199,12 +197,12 @@ export const duplicateBlockDetector: Detector = {
       if (tokens.length < windowSize) continue;
       const logicPrefix = buildLogicPrefix(tokens);
       logicByFile.set(file.relPath, logicPrefix);
-      addTokenWindows(file.relPath, tokens, logicPrefix, windowSize, buckets);
+      addTokenWindows(file.relPath, tokens, logicPrefix, windowSize, index);
     }
 
     const pairs = new Map<string, { first: string; second: string; windows: CloneWindow[] }>();
     const sameFile = new Map<string, { earlier: CloneWindow[]; later: CloneWindow[] }>();
-    for (const occurrences of buckets.values()) analyzeBucket(occurrences, windowSize, pairs, sameFile);
+    for (const occurrences of index.groups()) analyzeBucket(occurrences, windowSize, pairs, sameFile);
 
     const findings: Finding[] = [];
     emitCrossFileFindings(this, pairs, findings);
