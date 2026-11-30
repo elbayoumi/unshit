@@ -157,3 +157,90 @@ Seen at this point: exit codes, stderr, timings and per-type finding counts.
   before its verdicts count; a session that reads the key, the sample, raw tool output, other
   verdicts or anything about the tools is rejected. The 12 zustand claims are judged again in a
   new session.
+
+## Note added 2026-11-30: judging as it was actually run
+
+Written after the verdicts and metrics existed. It changes no criterion. It records
+departures from the text above and the limits they leave.
+
+### Judges
+
+At the user's request OpenCode was dropped for Claude and Antigravity models. Before
+that, attempts on 2026-11-29 through the OpenCode CLI (2.4.2 and 1.19.6) and desktop
+app met free-tier limit refusals or gave runs that do not count; OpenCode was also
+reinstalled and its version changed during those attempts.
+
+| Pass | Scope | Model and client |
+|---|---|---|
+| first | zustand (12) | Gemini 4 Hydrogen High, Antigravity CLI `agy` 1.5.20 |
+| first | excalidraw (78), uptime-kuma (97), rallly (85 + 84) | `claude-sonnet-5-5` subagents |
+| second | 70 claims outside zustand | `claude-opus-5-5` subagents |
+| second | zustand (2) | `claude-sonnet-5-5` subagent |
+| third | r18-303 | `claude-haiku-5-5` subagent |
+| third | r18-201, r18-210 | none accepted; entered as `undecidable` |
+
+- The coordinator launched the judges itself instead of the user. Judges were fresh
+  agents that had changed no detector or oracle code.
+- The first pass mixes two model families, and the zustand project is the only
+  Gemini one.
+- Gemini quota ran out; it was not waited for. Partial runs were discarded, including
+  an uptime-kuma run that started a subagent whose transcript was not audited.
+- Claude Fable needed paid usage credits, which were not spent.
+
+### Isolation, and what it does not cover
+
+- Judge copies have fresh history (trees equal to the recorded commits); later copies
+  were made with `.r18-judge/` excluded.
+- `agy`'s permission allow-list did not isolate the judge. It ran inside a macOS
+  `sandbox-exec` profile, checked with a canary. The profile allows everything it does
+  not deny; it denies the projects tree outside the copy and the known session and
+  scratch directories, so it is not a complete sandbox. The prompt had an added note
+  describing the environment.
+- No `agy` run used its code-search tool, including the accepted zustand pass.
+- Claude subagents were isolated only by instruction, `chmod 000` on sensitive paths
+  and an audit of the transcript. This is weaker than a sandbox. They also received
+  this repository's agent instructions and memory index as context, so they were
+  blind to the tool behind each claim but not to the fact that unshit exists.
+- Symlinks leaving the copy were checked in the accepted Claude copies and found none
+  (not checked in two rejected copies).
+- Second and third passes, but not the first, carried an added instruction not to
+  reshape a blocked call.
+
+### Deviations inside accepted Claude runs
+
+- Some runs used commands outside the requested form (searches through the `rtk`
+  wrapper, `cd`, shell loops). Some calls were blocked because a hook rewrote them.
+- Some judges tried again after a block. First pass, which had no rule about this:
+  one rallly judge reissued commands as the hook quoted them, and the uptime-kuma judge
+  reshaped searches. Second pass, against its instruction: one rallly judge, after a
+  hook-blocked call, used a file read and a narrower search for the same read-only
+  question. All stayed inside the copy.
+- uptime-kuma first pass had a blind follow-up for claims left unsupported by blocked
+  searches. r18-303 became `undecidable` there. Evidence for r18-205, 234, 249 and
+  293 is weaker than for the rest.
+- In excalidraw, r18-201, 210, 214, 266 and 336 are judgement calls: nothing imports
+  them, and `false` rests only on the published `"./*"` types subpath. The judges did
+  not apply that reason uniformly (see the results). The same unevenness may affect
+  excalidraw claims that only one judge saw.
+- One second-pass rallly judge reported 10 true / 4 false in its final message while
+  its file, written once, holds 11 / 3. The file is what counts.
+- The third-pass uptime-kuma run also made one empty call to a tool that does not
+  exist, with no effect, and had one failed command. Its evidence was spot-checked
+  against `package.json` and `package-lock.json`.
+
+### Rejected third-pass runs
+
+- Gemini: three runs answered `undecidable` because search was unavailable and
+  commands were denied; one also had a subagent active that was not audited.
+- Claude Haiku on r18-201 and r18-210: the first of two searches ran although its
+  report did not say so correctly. Rejected for tool failure and misreport. Its
+  answers were also `undecidable`, so the entered values do not depend on rejecting it.
+
+### Speed
+
+- The re-run of 2026-11-30 (05:03 to 05:21 EET) is rejected: the system power log shows
+  the Mac asleep or in DarkWake during the window (lid closed, on battery), and one
+  knip run took 1037606 ms. Both tools' findings in that run were identical to the
+  first run's on all four projects.
+- Speed is to be measured again with the lid open, sleep prevented for that process
+  only, and the power log checked for the window. Until then it is provisional.

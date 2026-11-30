@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Added
+- Round 18 results (`docs/research/r18-results.md`): against knip on four unseen projects, `ts/unused-export` is ahead, `ts/unused-type-export` is a trade-off, `deps/unused-dependency` is behind and `ts/unused-file` is inconclusive. Speed is not yet validly measured.
 - Round 18 benchmark runner (`benchmark/r18/run.mjs`): unshit and knip on installed project copies, unshit without its cache.
 - Round 18 sampler (`benchmark/r18/sample.mjs`): matches both tools' findings and draws the seeded judging sample without tool labels.
 - Round 18 metrics (`benchmark/r18/metrics.mjs`): per-rule precision, relative recall, bootstrap intervals and verdicts from judge results.
