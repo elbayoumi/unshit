@@ -92,6 +92,7 @@ async function runCrossFileDetectors(
   config: UnshitConfig,
   crossFile: Detector[],
   options: ScanOptions,
+  usageSources?: FileEntry[],
 ): Promise<void> {
   let syntacticUnused: Detector[] = [];
   let crossFileRun = crossFile;
@@ -104,7 +105,7 @@ async function runCrossFileDetectors(
 
   const crossFileFindings: Finding[] = [];
   if (crossFileRun.length > 0) {
-    const ctx: DetectorContext = { rootDir, config, files, manifests };
+    const ctx: DetectorContext = { rootDir, config, files, manifests, usageSources };
     for (const detector of crossFileRun) crossFileFindings.push(...detector.detect(ctx));
   }
   if (options.deep) {
@@ -142,7 +143,7 @@ export async function runScan(
   extraDetectors: Detector[] = [],
   options: ScanOptions = {},
 ): Promise<ScanResult> {
-  const { files, manifests } = await collectWorkspace(rootDir, config);
+  const { files, manifests, usageSources } = await collectWorkspace(rootDir, config);
   const disabled = new Set(config.disabledRules);
   const detectors = [...BUILTIN_DETECTORS, ...extraDetectors].filter((d) => !disabled.has(d.id));
   const fileMap = new Map(files.map((f) => [f.relPath, f]));
@@ -150,7 +151,7 @@ export async function runScan(
 
   const cache = new FindingCache(rootDir, config, { noCache: options.noCache });
   const raw = runPerFileDetectors(files, manifests, rootDir, config, cacheable, cache);
-  await runCrossFileDetectors(raw, files, manifests, rootDir, config, crossFile, options);
+  await runCrossFileDetectors(raw, files, manifests, rootDir, config, crossFile, options, usageSources);
   cache.flush();
 
   const findings = dedupeAndSort(raw, fileMap);

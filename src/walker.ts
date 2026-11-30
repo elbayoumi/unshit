@@ -18,6 +18,38 @@ const MANIFEST_NAMES = new Set([
   'angular.json',
 ]);
 
+/** Component formats whose script blocks can import packages but are not scanned as sources by default. */
+const COMPONENT_EXTS = new Set(['.vue', '.svelte', '.astro']);
+const SCRIPT_BLOCK_RE = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+
+/**
+ * Returns the script text of a .vue/.svelte/.astro file: every `<script>` block
+ * and, for Astro, the leading `---` frontmatter. Other text is blanked so line
+ * numbers stay the same.
+ */
+export function extractComponentScript(content: string, ext: string): { text: string; lang: 'ts' | 'js' } {
+  const kept = new Array<boolean>(content.length).fill(false);
+  let lang: 'ts' | 'js' = 'js';
+  const keep = (start: number, end: number): void => { for (let i = start; i < end; i += 1) kept[i] = true; };
+  if (ext === '.astro') {
+    const fm = /^\s*---\r?\n([\s\S]*?)\r?\n---/.exec(content);
+    if (fm) { keep(fm.index + fm[0].indexOf(fm[1]!), fm.index + fm[0].indexOf(fm[1]!) + fm[1]!.length); lang = 'ts'; }
+  }
+  for (const m of content.matchAll(SCRIPT_BLOCK_RE)) {
+    const attrs = m[1] ?? '';
+    if (/\bsrc\s*=/.test(attrs) || /\btype\s*=\s*["'](?!module|text\/javascript|text\/typescript)/i.test(attrs)) continue;
+    if (/\blang\s*=\s*["']tsx?["']/i.test(attrs)) lang = 'ts';
+    const bodyStart = (m.index ?? 0) + m[0].indexOf('>') + 1;
+    keep(bodyStart, bodyStart + (m[2] ?? '').length);
+  }
+  let text = '';
+  for (let i = 0; i < content.length; i += 1) {
+    const ch = content[i]!;
+    text += kept[i] || ch === '\n' || ch === '\r' ? ch : ' ';
+  }
+  return { text, lang };
+}
+
 function isManifest(name: string): boolean {
   return MANIFEST_NAMES.has(name) || name.startsWith('next.config.');
 }
@@ -137,11 +169,18 @@ function isIgnored(fullPath: string, isDirectory: boolean, scopes: IgnoreScope[]
 
 const VENDORED_DIR_RE = /(^|\/)static\/(lib|vendor)$/;
 
+/**
+ * An exclude with a `/` is a root-relative path prefix; a leading `/` only
+ * anchors it to the root (`/storage` excludes `storage/` but not
+ * `src/lib/storage/`). Any other exclude matches an entry name at any depth.
+ */
 function isExcludedByConfig(rel: string, name: string, excludes: string[]): boolean {
   if (VENDORED_DIR_RE.test(rel)) return true;
-  return excludes.some((exclude) => exclude.includes('/')
-    ? rel === exclude || rel.startsWith(`${exclude}/`)
-    : name === exclude);
+  return excludes.some((raw) => {
+    if (!raw.includes('/')) return name === raw;
+    const exclude = raw.replace(/^\/+/, '').replace(/\/+$/, '');
+    return exclude.length > 0 && (rel === exclude || rel.startsWith(`${exclude}/`));
+  });
 }
 
 interface WalkState {
@@ -149,6 +188,7 @@ interface WalkState {
   config: UnshitConfig;
   includeSet: Set<string>;
   paths: string[];
+  usagePaths: string[];
   manifests: string[];
   ignoreScopes: IgnoreScope[];
 }
@@ -167,6 +207,7 @@ async function visitEntry(entry: Dirent, dir: string, state: WalkState): Promise
     if (isManifest(entry.name)) state.manifests.push(rel);
     const ext = extname(entry.name).toLowerCase();
     if (state.includeSet.has(ext)) state.paths.push(fullPath);
+    else if (COMPONENT_EXTS.has(ext)) state.usagePaths.push(fullPath);
   }
 }
 
@@ -189,47 +230,72 @@ async function walkDirectory(dir: string, state: WalkState): Promise<void> {
   }
 }
 
+function usageEntry(absPath: string, relPath: string, ext: string, content: string, lines: string[]): FileEntry {
+  if (COMPONENT_EXTS.has(ext)) {
+    const { text, lang } = extractComponentScript(content, ext);
+    const sourceFile = ts.createSourceFile(relPath, text, ts.ScriptTarget.Latest, true, lang === 'ts' ? ts.ScriptKind.TS : ts.ScriptKind.JS);
+    return { absPath, relPath, ext, content, lines, sourceFile };
+  }
+  const sourceFile = TS_EXTS.has(ext)
+    ? ts.createSourceFile(relPath, content, ts.ScriptTarget.Latest, true, getScriptKind(ext))
+    : undefined;
+  return { absPath, relPath, ext, content, lines, sourceFile };
+}
+
 /**
  * Walks `rootDir` respecting `config.exclude`, `config.include`, and root/nested
  * `.gitignore` files, parsing TS/JS ASTs lazily.
  * Manifest paths are collected in the same readdir pass, independent of `config.include`.
+ *
+ * `usageSources` holds files that no rule reports on but whose imports still
+ * show that a package is used: compiled bundles (dropped from `files`) and
+ * .vue/.svelte/.astro components whose extension is not in `config.include`
+ * (parsed from their script blocks only).
  */
 export async function collectWorkspace(
   rootDir: string,
   config: UnshitConfig,
-): Promise<{ files: FileEntry[]; manifests: string[] }> {
+): Promise<{ files: FileEntry[]; manifests: string[]; usageSources: FileEntry[] }> {
   const state: WalkState = {
     rootDir,
     config,
     includeSet: new Set(config.include),
     paths: [],
+    usagePaths: [],
     manifests: [],
     ignoreScopes: [],
   };
 
   await walkDirectory(rootDir, state);
-  const { paths, manifests } = state;
+  const { paths, usagePaths, manifests } = state;
   paths.sort();
+  usagePaths.sort();
   manifests.sort();
 
   const files: FileEntry[] = [];
-  for (let start = 0; start < paths.length; start += READ_BATCH_SIZE) {
-    const batch = paths.slice(start, start + READ_BATCH_SIZE);
-    const batchFiles = await Promise.all(batch.map(async (absPath): Promise<FileEntry | null> => {
+  const usageSources: FileEntry[] = [];
+  const all = [...paths.map((p) => ({ p, usageOnly: false })), ...usagePaths.map((p) => ({ p, usageOnly: true }))];
+  for (let start = 0; start < all.length; start += READ_BATCH_SIZE) {
+    const batch = all.slice(start, start + READ_BATCH_SIZE);
+    const batchFiles = await Promise.all(batch.map(async ({ p: absPath, usageOnly }): Promise<{ file: FileEntry; usageOnly: boolean } | null> => {
       const content = await readFile(absPath, 'utf8');
       const lines = content.split(/\r?\n/);
-      if (isCompiledBundle(content, lines)) return null;
       const relPath = relative(rootDir, absPath).replaceAll('\\', '/');
       const ext = extname(absPath).toLowerCase();
+      if (usageOnly || isCompiledBundle(content, lines)) {
+        if (!usageOnly && !TS_EXTS.has(ext)) return null;
+        return { file: usageEntry(absPath, relPath, ext, content, lines), usageOnly: true };
+      }
       const sourceFile = TS_EXTS.has(ext)
         ? ts.createSourceFile(relPath, content, ts.ScriptTarget.Latest, true, getScriptKind(ext))
         : undefined;
-      return { absPath, relPath, ext, content, lines, sourceFile };
+      return { file: { absPath, relPath, ext, content, lines, sourceFile }, usageOnly: false };
     }));
-    files.push(...batchFiles.filter((file): file is FileEntry => file !== null));
+    for (const entry of batchFiles) if (entry) (entry.usageOnly ? usageSources : files).push(entry.file);
   }
+  usageSources.sort((a, b) => a.relPath.localeCompare(b.relPath));
 
-  return { files, manifests };
+  return { files, manifests, usageSources };
 }
 
 /** Backward-compatible wrapper: returns only the parsed files. */

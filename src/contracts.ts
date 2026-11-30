@@ -86,6 +86,12 @@ export interface DetectorContext {
   config: UnshitConfig;
   files: FileEntry[];
   manifests?: string[];
+  /**
+   * Files no rule reports on whose imports still show a package is used:
+   * compiled bundles and .vue/.svelte/.astro components outside `include`
+   * (their `sourceFile` holds only the script blocks).
+   */
+  usageSources?: FileEntry[];
 }
 
 export interface Detector {
