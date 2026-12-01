@@ -13,6 +13,8 @@ import { countUnshit, countKnip, countJscpd, countDepcruise, countOxlint, countB
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, '..', '..');
+const WARMUP_RUNS = 1;
+const MEASURED_RUNS = 5;
 
 const args = process.argv.slice(2);
 function opt(name) {
@@ -58,10 +60,11 @@ function runOnce(cmd, cmdArgs, cwd, stdoutPath, stderrPath) {
   return { ms, status, stdout, stderr };
 }
 
-function runRepeated(runFn, times = 3) {
+function runRepeated(runFn) {
+  for (let i = 0; i < WARMUP_RUNS; i++) runFn();
   const runs = [];
   let last = null;
-  for (let i = 0; i < times; i++) {
+  for (let i = 0; i < MEASURED_RUNS; i++) {
     last = runFn();
     runs.push(last.ms);
   }
@@ -107,7 +110,7 @@ for (const projectPath of projects) {
     const rawPath = join(projectRawDir, 'unshit.json');
     const stderrPath = join(projectRawDir, 'unshit.stderr.txt');
     const runner = () => runOnce('node', [UNSHIT_BIN, 'scan', projectPath, '--format', 'json'], projectPath, rawPath, stderrPath);
-    const { last, runs } = runRepeated(runner, 3);
+    const { last, runs } = runRepeated(runner);
     const json = safeJsonParse(last.stdout);
     const findings = (json && Array.isArray(json.findings)) ? json.findings : [];
     const counts = countUnshit(findings);
@@ -126,7 +129,7 @@ for (const projectPath of projects) {
     const rawPath = join(projectRawDir, 'knip.json');
     const stderrPath = join(projectRawDir, 'knip.stderr.txt');
     const runner = () => runOnce(join(TOOLS_BIN, 'knip'), ['--reporter', 'json', '--no-progress'], projectPath, rawPath, stderrPath);
-    const { last, runs } = runRepeated(runner, 3);
+    const { last, runs } = runRepeated(runner);
     const json = safeJsonParse(last.stdout);
     const counts = countKnip(json);
     entry.tools.knip = {
@@ -152,7 +155,7 @@ for (const projectPath of projects) {
       if (existsSync(reportPath)) rmSync(reportPath, { force: true });
       return runOnce(join(TOOLS_BIN, 'jscpd'), ['.', '--reporters', 'json', '--output', reportDir, '--silent', '--min-tokens', '80', '--format', 'typescript,tsx,javascript,jsx,css,scss,rust,python,dart'], projectPath, rawPath, stderrPath);
     };
-    const { last, runs } = runRepeated(runner, 3);
+    const { last, runs } = runRepeated(runner);
     let json = null;
     if (existsSync(reportPath)) {
       const reportText = readFileSync(reportPath, 'utf8');
@@ -178,7 +181,7 @@ for (const projectPath of projects) {
     const rawPath = join(projectRawDir, 'depcruise.json');
     const stderrPath = join(projectRawDir, 'depcruise.stderr.txt');
     const runner = () => runOnce(join(TOOLS_BIN, 'depcruise'), ['.', '-c', DEPCRUISE_CONFIG, '--output-type', 'json'], projectPath, rawPath, stderrPath);
-    const { last, runs } = runRepeated(runner, 3);
+    const { last, runs } = runRepeated(runner);
     const json = safeJsonParse(last.stdout);
     const counts = countDepcruise(json);
     entry.tools.depcruise = {
@@ -196,7 +199,7 @@ for (const projectPath of projects) {
     const rawPath = join(projectRawDir, 'oxlint.json');
     const stderrPath = join(projectRawDir, 'oxlint.stderr.txt');
     const runner = () => runOnce(join(TOOLS_BIN, 'oxlint'), ['--format', 'json', '.'], projectPath, rawPath, stderrPath);
-    const { last, runs } = runRepeated(runner, 3);
+    const { last, runs } = runRepeated(runner);
     const json = safeJsonParse(last.stdout);
     const counts = countOxlint(json);
     entry.tools.oxlint = {
@@ -214,7 +217,7 @@ for (const projectPath of projects) {
     const rawPath = join(projectRawDir, 'biome.json');
     const stderrPath = join(projectRawDir, 'biome.stderr.txt');
     const runner = () => runOnce(join(TOOLS_BIN, 'biome'), ['lint', '.', '--reporter=json'], projectPath, rawPath, stderrPath);
-    const { last, runs } = runRepeated(runner, 3);
+    const { last, runs } = runRepeated(runner);
     const json = safeJsonParse(last.stdout);
     const counts = countBiome(json);
     entry.tools.biome = {
