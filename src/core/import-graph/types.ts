@@ -80,14 +80,17 @@ export interface GraphState {
   ctx: DetectorContext;
   rootDir: string;
   fileSet: Set<string>;
+  manifestSet: Set<string>;
   absToRel: Map<string, string>;
   outgoing: Map<string, Set<string>>;
+  usageIncoming: Map<string, Set<string>>;
   selfTargets: Set<string>;
   edgeDetails: Map<string, EdgeDetails>;
   internalSpecs: number;
   resolved: number;
   tsconfigCache: Map<string, TsConfigInfo>;
   resolutionCaches: Map<string, ts.ModuleResolutionCache>;
+  docusaurusSiteCache: Map<string, string | null>;
   pubspecCache: Map<string, PubspecInfo | null>;
   packageNames: string[];
 }

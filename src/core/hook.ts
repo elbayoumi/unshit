@@ -19,6 +19,7 @@ import {
   redundantCatchDetector,
 } from '../detectors/ts-ast.js';
 import { FindingCache, hashContent } from './cache.js';
+import { isPathExcluded } from './exclude.js';
 import { findingFingerprint, isWaived } from './finding-utils.js';
 import { normalizePayload, type NormalizedHookPayload } from './hook-payload.js';
 
@@ -78,8 +79,7 @@ export function scanSingleContent(
   const ext = extname(relPath).toLowerCase();
   if (!config.include.includes(ext)) return [];
 
-  const segments = relPath.split(/[\\/]/);
-  if (config.exclude.some((ex) => segments.includes(ex))) return [];
+  if (isPathExcluded(relPath, config.exclude)) return [];
 
   const lines = content.split(/\r?\n/);
   const cache = options.cache ?? new FindingCache(rootDir, config, { noCache: options.noCache });
@@ -328,8 +328,7 @@ export async function runHook(args: string[]): Promise<number> {
 
   const config = await loadConfig(rootDir);
 
-  const segments = relPath.split('/');
-  if (config.exclude.some((ex) => segments.includes(ex))) return 0;
+  if (isPathExcluded(relPath, config.exclude)) return 0;
 
   let beforeContent = '';
   try {

@@ -158,6 +158,9 @@ function candidateForFinding(
   if (decl.isDeclare) {
     return { reason: 'ambient (`declare`) declaration: removing `export` may change declaration emit' };
   }
+  if (ts.isVariableStatement(decl.stmt) && decl.stmt.declarationList.declarations.length > 1) {
+    return { reason: 'statement declares several names: removing `export` would un-export all of them' };
+  }
   const modifier = decl.exportModifier;
   if (!modifier) return { reason: 'no `export` modifier found on the declaration' };
   const startOffset = modifier.getStart(sf);
@@ -245,6 +248,13 @@ function pruneProtectedCandidates(
     changed = false;
     for (const [stmt, candidate] of [...removable]) {
       const name = candidate.decl.name;
+      // Merged declarations and overloads must all be exported, or none (TS2383/TS2395).
+      if (declarations.some((d) => d.name === name && d.hasExport && d.stmt !== stmt && !removable.has(d.stmt))) {
+        removable.delete(stmt);
+        skip(candidate.finding, `another declaration of \`${name}\` stays exported, and merged declarations must match`);
+        changed = true;
+        continue;
+      }
       if (!hasLocalReadOutsideStatement(sf, stmt, name) && hasNoUnusedLocals(file.absPath)) {
         removable.delete(stmt);
         skip(candidate.finding, `removing export would leave \`${name}\` unused locally (noUnusedLocals)`);
@@ -266,7 +276,12 @@ function pruneProtectedCandidates(
  * deletion. A declaration is left alone while any other declaration that
  * stays exported references its name in an emitted signature.
  */
-export function planUnusedExportFixes(file: FileEntry, findings: Finding[]): UnusedExportPlan {
+export function planUnusedExportFixes(
+  file: FileEntry,
+  findings: Finding[],
+  protectedNames: Map<string, string> = new Map(),
+  fileBlocker?: string,
+): UnusedExportPlan {
   const { skipped, skip } = skipCollector(file.relPath);
   if (findings.length === 0) return { patches: [], skipped };
 
@@ -283,7 +298,16 @@ export function planUnusedExportFixes(file: FileEntry, findings: Finding[]): Unu
   }
 
   const declarations = declarationsOf(sf);
-  const candidates = collectCandidates(file, sf, findings, declarations, skip);
+  const eligible: Finding[] = [];
+  for (const finding of findings) {
+    const offset = positionOfFinding(sf, finding);
+    const decl = offset === undefined ? undefined : declarations.find((d) => d.nameNode.getStart(sf) === offset);
+    if (fileBlocker) skip(finding, fileBlocker);
+    else if (decl && protectedNames.has(decl.name)) {
+      skip(finding, `\`${decl.name}\` is re-exported by ${protectedNames.get(decl.name)}`);
+    } else eligible.push(finding);
+  }
+  const candidates = collectCandidates(file, sf, eligible, declarations, skip);
   const removable = pruneProtectedCandidates(file, sf, declarations, candidates, skip);
   const patches: Patch[] = [...removable.values()]
     .sort((a, b) => a.edit.startOffset - b.edit.startOffset)

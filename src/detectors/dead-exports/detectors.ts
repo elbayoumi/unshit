@@ -1,6 +1,6 @@
 import type { Detector, DetectorContext, Finding } from '../../contracts.js';
 import { analyze } from './analysis.js';
-import { STAR, identifierCount, isConventionalDefaultFile } from './utils.js';
+import { STAR, TYPE_MARK, TYPES_STAR, VALUES_STAR, identifierCount, isConventionalDefaultFile } from './utils.js';
 
 function unusedExportConfidence(exp: { isDefault: boolean; isListed: boolean }, isOverExported: boolean): number {
   if (isOverExported) return 0.7;
@@ -22,6 +22,8 @@ function findUnused(ctx: DetectorContext, wantTypeOnly: boolean, ruleId: string)
     if (exp.isTypeOnly !== wantTypeOnly) continue;
     const used = consumed.get(exp.file);
     if (used && (used.has(STAR) || used.has(exp.name))) continue;
+    if (used && exp.isTypeOnly && (used.has(TYPES_STAR) || used.has(TYPE_MARK + exp.name))) continue;
+    if (used && !exp.isTypeOnly && used.has(VALUES_STAR)) continue;
     if (fuzzy.has(exp.name) || (exp.isDefault && isConventionalDefaultFile(exp.file))) continue;
     const content = contentByFile.get(exp.file) ?? '';
     const ownCount = exp.isDefault ? 0 : identifierCount(content, exp.localName);

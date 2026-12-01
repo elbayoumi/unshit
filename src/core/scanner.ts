@@ -38,6 +38,10 @@ export interface ScanResult {
   config: UnshitConfig;
   files: FileEntry[];
   manifests?: string[];
+  /** Files no rule reports on whose imports still count as usage, e.g. .vue script blocks. */
+  usageSources?: FileEntry[];
+  /** Symlinks the walk met and did not follow. */
+  links?: string[];
   findings: Finding[];
   detectors: Detector[];
 }
@@ -101,6 +105,7 @@ async function runCrossFileDetectors(
   config: UnshitConfig,
   crossFile: Detector[],
   options: ScanOptions,
+  usageSources?: FileEntry[],
 ): Promise<void> {
   if (options.onlyFiles) return;
   let syntacticUnused: Detector[] = [];
@@ -114,7 +119,7 @@ async function runCrossFileDetectors(
 
   const crossFileFindings: Finding[] = [];
   if (crossFileRun.length > 0) {
-    const ctx: DetectorContext = { rootDir, config, files, manifests };
+    const ctx: DetectorContext = { rootDir, config, files, manifests, usageSources };
     for (const detector of crossFileRun) crossFileFindings.push(...detector.detect(ctx));
   }
   if (options.deep) {
@@ -152,7 +157,7 @@ export async function runScan(
   extraDetectors: Detector[] = [],
   options: ScanOptions = {},
 ): Promise<ScanResult> {
-  const { files, manifests } = await collectWorkspace(rootDir, config, {
+  const { files, manifests, usageSources, links } = await collectWorkspace(rootDir, config, {
     lazyAst: true,
     onlyFiles: options.onlyFiles,
   });
@@ -163,7 +168,7 @@ export async function runScan(
 
   const cache = new FindingCache(rootDir, config, { noCache: options.noCache });
   const raw = runPerFileDetectors(files, manifests, rootDir, config, cacheable, cache);
-  await runCrossFileDetectors(raw, files, manifests, rootDir, config, crossFile, options);
+  await runCrossFileDetectors(raw, files, manifests, rootDir, config, crossFile, options, usageSources);
   if (options.allowPlugins) {
     const pluginFindings = await runPlugins(rootDir, config, files);
     raw.push(...pluginFindings);
@@ -171,5 +176,5 @@ export async function runScan(
   cache.flush();
 
   const findings = dedupeAndSort(raw, fileMap);
-  return { rootDir, config, files, manifests, findings, detectors };
+  return { rootDir, config, files, manifests, usageSources, links, findings, detectors };
 }

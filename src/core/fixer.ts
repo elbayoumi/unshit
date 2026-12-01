@@ -1,10 +1,11 @@
-import { readFile, unlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import type { Finding, Patch } from '../contracts.js';
+import { readFile, realpath, unlink, writeFile } from 'node:fs/promises';
+import { join, relative, sep } from 'node:path';
+import type { FileEntry, Finding, Patch } from '../contracts.js';
 import { runAiFixesInWorktrees } from './ai-worktree.js';
 import { formatUnifiedDiff, type FileDiff } from './fixers/diff.js';
 import {
   isUnusedDependencyRule,
+  lockfileNotes,
   planUnusedDependencyFixes,
 } from './fixers/unused-dependency.js';
 import {
@@ -14,6 +15,9 @@ import {
   type UnusedFileDeletion,
 } from './fixers/unused-file.js';
 import { runScan } from './scanner.js';
+import { collectWorkspace } from '../walker.js';
+import { withShadowCopy } from './fixers/shadow-copy.js';
+import { exportBlocker, exportGuards } from './fixers/export-guards.js';
 import { isUnusedExportRule, planUnusedExportFixes } from './fixers/unused-export.js';
 import { isMagicTimerRule, planMagicTimerFixes } from './fixers/magic-timer.js';
 import { isRedundantCatchRule, planRedundantCatchFixes } from './fixers/redundant-catch.js';
@@ -39,10 +43,12 @@ interface FixSummary {
   diff: string;
   /** Fixes that were deliberately not made, with the reason for each. */
   skipped: FixSkip[];
+  /** Follow-up steps the fixes leave to the user, such as refreshing a lockfile. */
+  notes: string[];
   /** Files a `ts/unused-file` fix would delete (dry run) or deleted (apply). */
   deletions: string[];
   deletedCount: number;
-  /** Number of scan/fix passes performed (1 for dry run). */
+  /** Number of scan/fix passes performed, or previewed on a dry run. */
   passes: number;
 }
 
@@ -64,9 +70,10 @@ function collectDeterministicPatches(
   skipped: FixSkip[],
 ): { patches: Patch[]; patchesByFile: FilePatches } {
   const patches: Patch[] = [];
+  const guards = exportGuards(scan);
 
   const plans: Array<{ matches: (ruleId: string) => boolean; plan: PlanForFile }> = [
-    { matches: isUnusedExportRule, plan: planUnusedExportFixes },
+    { matches: isUnusedExportRule, plan: (file, findings) => planUnusedExportFixes(file, findings, guards.reexports.get(file.relPath) ?? new Map(), exportBlocker(guards, file.relPath)) },
     { matches: isMagicTimerRule, plan: planMagicTimerFixes },
     { matches: isRedundantCatchRule, plan: planRedundantCatchFixes },
   ];
@@ -122,7 +129,15 @@ async function planDeletions(
   const patched = patchedFiles ?? new Set(patchesByFile.keys());
   const plan = planUnusedFileDeletions(scan, findings, dirty, patched);
   skipped.push(...plan.skipped);
-  return plan.deletions;
+  const wildcardFiles = exportGuards(scan).wildcardFiles;
+  const deletions: UnusedFileDeletion[] = [];
+  for (const deletion of plan.deletions) {
+    if (wildcardFiles.has(deletion.relPath)) {
+      const finding = findings.find((f) => f.file === deletion.relPath);
+      if (finding) skipped.push({ file: deletion.relPath, ruleId: finding.ruleId, line: finding.span.line, reason: 'package.json exports wildcard may expose this file' });
+    } else deletions.push(deletion);
+  }
+  return deletions;
 }
 
 /** Scanned files and manifests are the only files a deterministic patch may touch. */
@@ -174,6 +189,79 @@ async function buildDiff(
   return formatUnifiedDiff(inputs);
 }
 
+const CHANGED_SINCE_SCAN = 'file changed on disk since the scan';
+
+/** Where each symlink leads right now; '' for a dangling link. */
+async function linkTargets(links: string[]): Promise<Map<string, string>> {
+  const targets = new Map<string, string>();
+  for (const link of links) targets.set(link, await realpath(link).catch(() => ''));
+  return targets;
+}
+
+/** Files a symlink added, removed or retargeted since the scan can now be reached (or not) through it. */
+async function filesBehindMovedLinks(
+  scan: ScanResult,
+  live: Awaited<ReturnType<typeof collectWorkspace>>,
+): Promise<Set<string>> {
+  const before = await linkTargets(scan.links ?? []);
+  const after = await linkTargets(live.links);
+  const moved = new Set<string>();
+  for (const link of new Set([...before.keys(), ...after.keys()])) {
+    if (before.get(link) === after.get(link)) continue;
+    for (const target of [before.get(link), after.get(link)]) if (target) moved.add(target);
+  }
+  if (moved.size === 0) return new Set();
+  const root = await realpath(scan.rootDir);
+  const behind = (relPath: string): boolean => {
+    const path = join(root, relPath);
+    return [...moved].some((target) => path === target || path.startsWith(target + sep));
+  };
+  const known = [...scan.files, ...(scan.usageSources ?? []), ...live.files, ...(live.usageSources ?? [])];
+  return new Set(known.map((f) => f.relPath).filter(behind));
+}
+
+/** Files edited, added or removed after `scan` read the project. */
+async function filesChangedSinceScan(scan: ScanResult): Promise<Set<string>> {
+  const live = await collectWorkspace(scan.rootDir, scan.config);
+  const planned = new Map(
+    [...scan.files, ...(scan.usageSources ?? [])].map((f) => [f.relPath, f.content]),
+  );
+  const changed = new Set<string>();
+  for (const file of [...live.files, ...(live.usageSources ?? [])]) {
+    if (planned.get(file.relPath) !== file.content) changed.add(file.relPath);
+    planned.delete(file.relPath);
+  }
+  for (const relPath of planned.keys()) changed.add(relPath);
+  for (const relPath of await filesBehindMovedLinks(scan, live)) changed.add(relPath);
+  return changed;
+}
+
+/** Drops every patch and deletion aimed at a file the user has changed. */
+function leaveAlone(
+  changed: Set<string>,
+  patches: Patch[],
+  patchesByFile: FilePatches,
+  deletions: UnusedFileDeletion[],
+  skipped: FixSkip[],
+): { patches: Patch[]; deletions: UnusedFileDeletion[] } {
+  for (const [relPath, filePatches] of patchesByFile) {
+    if (!changed.has(relPath)) continue;
+    patchesByFile.delete(relPath);
+    for (const patch of filePatches) {
+      skipped.push({ file: relPath, ruleId: patch.ruleId, line: 1, reason: CHANGED_SINCE_SCAN });
+    }
+  }
+  for (const d of deletions) {
+    if (changed.has(d.relPath)) {
+      skipped.push({ file: d.relPath, ruleId: d.ruleId, line: d.line, reason: CHANGED_SINCE_SCAN });
+    }
+  }
+  return {
+    patches: patches.filter((p) => !changed.has(p.file)),
+    deletions: deletions.filter((d) => !changed.has(d.relPath)),
+  };
+}
+
 async function applyDeterministicPatches(
   scan: ScanResult,
   fileMap: Map<string, ScanResult['files'][number]>,
@@ -181,6 +269,7 @@ async function applyDeterministicPatches(
   patchesByFile: FilePatches,
   deletions: UnusedFileDeletion[],
   skipped: FixSkip[],
+  changed: Set<string>,
 ): Promise<{ appliedCount: number; deletedCount: number }> {
   let appliedCount = 0;
   let deletedCount = 0;
@@ -190,6 +279,14 @@ async function applyDeterministicPatches(
     if (before === null || !absPath) continue;
     const updated = applyEdits(before, patches);
     if (updated !== before) {
+      // An edit can land while a round is running; offsets are only valid for `before`.
+      if ((await readFile(absPath, 'utf8').catch(() => null)) !== before) {
+        changed.add(relPath);
+        for (const patch of patches) {
+          skipped.push({ file: relPath, ruleId: patch.ruleId, line: 1, reason: CHANGED_SINCE_SCAN });
+        }
+        continue;
+      }
       await writeFile(absPath, updated, 'utf8');
       appliedCount += patches.length;
     }
@@ -197,6 +294,7 @@ async function applyDeterministicPatches(
   for (const deletion of deletions) {
     const current = await readFile(deletion.absPath, 'utf8').catch(() => null);
     if (current !== deletion.content) {
+      changed.add(deletion.relPath);
       skipped.push({
         file: deletion.relPath,
         ruleId: deletion.ruleId,
@@ -213,18 +311,21 @@ async function applyDeterministicPatches(
 
 const MAX_ROUNDS = 10;
 
-async function applyDeterministicToFixedPoint(
-  scan: ScanResult,
-  skipped: FixSkip[],
-): Promise<{
+interface DeterministicOutcome {
   deterministicPatches: Patch[];
   deletions: string[];
   diff: string;
   appliedCount: number;
   deletedCount: number;
   passes: number;
-}> {
-  const initialDirty = await gitDirtyFiles(scan.rootDir);
+}
+
+async function applyDeterministicToFixedPoint(
+  scan: ScanResult,
+  skipped: FixSkip[],
+  initialDirty: Set<string>,
+  changed: Set<string>,
+): Promise<DeterministicOutcome> {
   const deterministicPatches: Patch[] = [];
   const deletions: string[] = [];
   let diff = '';
@@ -232,7 +333,10 @@ async function applyDeterministicToFixedPoint(
   let deletedCount = 0;
   let passes = 0;
 
-  let currentScan = scan;
+  // Findings that predate an edit say nothing about the project as it is now.
+  let currentScan = changed.size === 0
+    ? scan
+    : await runScan(scan.rootDir, scan.config, [], { noCache: true });
   for (let round = 0; round < MAX_ROUNDS; round++) {
     passes += 1;
     const detectorMap = new Map(currentScan.detectors.map((d) => [d.id, d]));
@@ -240,12 +344,15 @@ async function applyDeterministicToFixedPoint(
     const manifestSet = new Set(currentScan.manifests ?? []);
 
     const roundSkipped: FixSkip[] = [];
-    const { patches, patchesByFile } = collectDeterministicPatches(
+    const collected = collectDeterministicPatches(
       currentScan, fileMap, detectorMap, roundSkipped,
     );
-    const patchedForDeletion = new Set<string>(patchesByFile.keys());
-    const deletionPlan = await planDeletions(
-      currentScan, patchesByFile, roundSkipped, initialDirty, patchedForDeletion,
+    const { patchesByFile } = collected;
+    const planned = await planDeletions(
+      currentScan, patchesByFile, roundSkipped, initialDirty, new Set(patchesByFile.keys()),
+    );
+    const { patches, deletions: deletionPlan } = leaveAlone(
+      changed, collected.patches, patchesByFile, planned, roundSkipped,
     );
     const roundDiff = await buildDiff(
       currentScan, fileMap, manifestSet, patchesByFile, deletionPlan,
@@ -257,7 +364,7 @@ async function applyDeterministicToFixedPoint(
     if (patches.length > 0 || deletionPlan.length > 0) {
       ({ appliedCount: roundApplied, deletedCount: roundDeleted } =
         await applyDeterministicPatches(
-          currentScan, fileMap, manifestSet, patchesByFile, deletionPlan, roundSkipped,
+          currentScan, fileMap, manifestSet, patchesByFile, deletionPlan, roundSkipped, changed,
         ));
       appliedCount += roundApplied;
       deletedCount += roundDeleted;
@@ -285,31 +392,29 @@ async function applyDeterministicToFixedPoint(
   return { deterministicPatches, deletions, diff, appliedCount, deletedCount, passes };
 }
 
+/**
+ * Previews every round `--apply` would run. Later rounds only exist once earlier
+ * edits are on disk, so they run on a throwaway copy; the project is only read.
+ */
 async function runDeterministicDryRun(
   scan: ScanResult,
   skipped: FixSkip[],
-): Promise<{
-  deterministicPatches: Patch[];
-  deletions: string[];
-  diff: string;
-  appliedCount: number;
-  deletedCount: number;
-  passes: number;
-}> {
-  const fileMap = new Map(scan.files.map((f) => [f.relPath, f]));
-  const manifestSet = new Set(scan.manifests ?? []);
-  const detectorMap = new Map(scan.detectors.map((d) => [d.id, d]));
-  const { patches, patchesByFile } = collectDeterministicPatches(scan, fileMap, detectorMap, skipped);
-  const deletionPlan = await planDeletions(scan, patchesByFile, skipped);
-  const diff = await buildDiff(scan, fileMap, manifestSet, patchesByFile, deletionPlan);
-  return {
-    deterministicPatches: patches,
-    deletions: deletionPlan.map((d) => d.relPath),
-    diff,
-    appliedCount: 0,
-    deletedCount: 0,
-    passes: 1,
-  };
+): Promise<DeterministicOutcome> {
+  const changed = await filesChangedSinceScan(scan);
+  const initialDirty = await gitDirtyFiles(scan.rootDir);
+  const outcome = await withShadowCopy(scan.rootDir, async (shadowRoot) => {
+    // Start from the findings `--apply` would start from; only the paths move.
+    const move = (file: FileEntry): FileEntry => ({ ...file, absPath: join(shadowRoot, file.relPath) });
+    const shadow: ScanResult = {
+      ...scan,
+      rootDir: shadowRoot,
+      files: scan.files.map(move),
+      usageSources: scan.usageSources?.map(move),
+      links: scan.links?.map((link) => join(shadowRoot, relative(scan.rootDir, link))),
+    };
+    return applyDeterministicToFixedPoint(shadow, skipped, initialDirty, changed);
+  });
+  return { ...outcome, appliedCount: 0, deletedCount: 0 };
 }
 
 export async function runFix(scan: ScanResult, opts: FixOptions): Promise<FixSummary> {
@@ -317,7 +422,9 @@ export async function runFix(scan: ScanResult, opts: FixOptions): Promise<FixSum
   const skipped: FixSkip[] = [];
 
   const outcome = opts.apply
-    ? await applyDeterministicToFixedPoint(scan, skipped)
+    ? await applyDeterministicToFixedPoint(
+        scan, skipped, await gitDirtyFiles(scan.rootDir), await filesChangedSinceScan(scan),
+      )
     : await runDeterministicDryRun(scan, skipped);
 
   const aiAttempted: string[] = [];
@@ -340,6 +447,7 @@ export async function runFix(scan: ScanResult, opts: FixOptions): Promise<FixSum
     dryRun: !opts.apply,
     diff: outcome.diff,
     skipped,
+    notes: lockfileNotes(scan.rootDir, outcome.deterministicPatches, !opts.apply),
     deletions: outcome.deletions,
     deletedCount: outcome.deletedCount,
     passes: outcome.passes,
