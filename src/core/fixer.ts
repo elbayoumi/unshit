@@ -1,5 +1,5 @@
-import { readFile, unlink, writeFile } from 'node:fs/promises';
-import { join, relative } from 'node:path';
+import { readFile, realpath, unlink, writeFile } from 'node:fs/promises';
+import { join, relative, sep } from 'node:path';
 import type { FileEntry, Finding, Patch } from '../contracts.js';
 import { runAiFixesInWorktrees } from './ai-worktree.js';
 import { formatUnifiedDiff, type FileDiff } from './fixers/diff.js';
@@ -191,6 +191,35 @@ async function buildDiff(
 
 const CHANGED_SINCE_SCAN = 'file changed on disk since the scan';
 
+/** Where each symlink leads right now; '' for a dangling link. */
+async function linkTargets(links: string[]): Promise<Map<string, string>> {
+  const targets = new Map<string, string>();
+  for (const link of links) targets.set(link, await realpath(link).catch(() => ''));
+  return targets;
+}
+
+/** Files a symlink added, removed or retargeted since the scan can now be reached (or not) through it. */
+async function filesBehindMovedLinks(
+  scan: ScanResult,
+  live: Awaited<ReturnType<typeof collectWorkspace>>,
+): Promise<Set<string>> {
+  const before = await linkTargets(scan.links ?? []);
+  const after = await linkTargets(live.links);
+  const moved = new Set<string>();
+  for (const link of new Set([...before.keys(), ...after.keys()])) {
+    if (before.get(link) === after.get(link)) continue;
+    for (const target of [before.get(link), after.get(link)]) if (target) moved.add(target);
+  }
+  if (moved.size === 0) return new Set();
+  const root = await realpath(scan.rootDir);
+  const behind = (relPath: string): boolean => {
+    const path = join(root, relPath);
+    return [...moved].some((target) => path === target || path.startsWith(target + sep));
+  };
+  const known = [...scan.files, ...(scan.usageSources ?? []), ...live.files, ...(live.usageSources ?? [])];
+  return new Set(known.map((f) => f.relPath).filter(behind));
+}
+
 /** Files edited, added or removed after `scan` read the project. */
 async function filesChangedSinceScan(scan: ScanResult): Promise<Set<string>> {
   const live = await collectWorkspace(scan.rootDir, scan.config);
@@ -203,6 +232,7 @@ async function filesChangedSinceScan(scan: ScanResult): Promise<Set<string>> {
     planned.delete(file.relPath);
   }
   for (const relPath of planned.keys()) changed.add(relPath);
+  for (const relPath of await filesBehindMovedLinks(scan, live)) changed.add(relPath);
   return changed;
 }
 

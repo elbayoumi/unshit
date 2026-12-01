@@ -10,7 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - The default `storage` exclude is now `/storage`: it skips only a root `storage/` directory (Laravel), not every directory named `storage` such as `src/lib/storage/`. A leading `/` in any `exclude` entry now anchors it to the project root; bare names in a user config still match at any depth, as before. The hook, single-file scans and manifest discovery apply the same matching, so path excludes (`a/b`) now work there too.
 
 ### Fixed
-- `fix --apply` no longer overwrites or deletes a file you changed after the scan. Files edited, added or removed since then are left alone, and the remaining fixes are planned from a fresh scan.
+- `fix --apply` no longer overwrites or deletes a file you changed after the scan. Files edited, added or removed since then are left alone, and the remaining fixes are planned from a fresh scan. That includes files behind a symlink that was added, removed or retargeted since the scan.
 - A `fix` dry run now previews every pass `--apply` would run, so it lists the follow-up patches and deletions it used to hide. Later passes run on a temporary copy of the project (installed dependencies are linked, not copied); `fix` writes nothing to your sources without `--apply`. `passes` can now be above 1 on a dry run.
 - `fix --apply` keeps files named only by `import x = require()`, an `import('./x').Type` type (in TypeScript or in JSDoc in JavaScript files), or `/// <reference path>`.
 - `fix --apply` keeps both files when one import could mean either (`Home.tsx` beside `Home/index.js`), as well as scripts that export nothing and Vitest workspace files.

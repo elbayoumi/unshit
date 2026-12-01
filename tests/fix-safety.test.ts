@@ -173,3 +173,26 @@ test('keeps exports that a wildcard "exports" subpath makes importable, even in 
     assert.ok(result.skipped.some((s) => s.includes('src/traditional.ts') && s.includes('exports')), result.skipped.join('\n'));
   });
 });
+
+test('leaves files alone when a symlink is added after the scan', async () => {
+  const { symlink } = await import('node:fs/promises');
+  const dir = await mkdtemp(join(tmpdir(), 'unshit-fix-link-'));
+  try {
+    const files: Files = {
+      'package.json': JSON.stringify({ name: 'app', private: true }),
+      'src/index.ts': "import { used } from './lib/a';\nconsole.log(used);\n",
+      'src/lib/a.ts': 'export const used = 1;\nexport const dead = 2;\n',
+    };
+    for (const [name, content] of Object.entries(files)) {
+      await mkdir(dirname(join(dir, name)), { recursive: true });
+      await writeFile(join(dir, name), content, 'utf8');
+    }
+    const scan = await runScan(dir, DEFAULT_CONFIG, [], { noCache: true });
+    await symlink(join(dir, 'src/lib'), join(dir, 'alias'), 'dir');
+    const summary = await runFix(scan, { apply: true, ai: false });
+    assert.equal(await readFile(join(dir, 'src/lib/a.ts'), 'utf8'), files['src/lib/a.ts']);
+    assert.ok(summary.skipped.some((s) => s.file === 'src/lib/a.ts'), JSON.stringify(summary.skipped));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
