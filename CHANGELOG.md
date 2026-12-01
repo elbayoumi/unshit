@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-01
+
 ### Changed
 - Less repeated work during a scan: duplicate-block detection groups token windows with an integer rolling hash instead of building a string per token, template-literal blanking in the tokenizer no longer splits whole files into characters, and the `tsconfig.json` lookup runs once per directory.
 - The default `storage` exclude is now `/storage`: it skips only a root `storage/` directory (Laravel), not every directory named `storage` such as `src/lib/storage/`. A leading `/` in any `exclude` entry now anchors it to the project root; bare names in a user config still match at any depth, as before. The hook, single-file scans and manifest discovery apply the same matching, so path excludes (`a/b`) now work there too.
@@ -237,7 +239,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 - npm package metadata.
 
-[Unreleased]: https://github.com/elbayoumi/unshit/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/elbayoumi/unshit/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/elbayoumi/unshit/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/elbayoumi/unshit/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/elbayoumi/unshit/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/elbayoumi/unshit/compare/v0.6.0...v0.7.0
