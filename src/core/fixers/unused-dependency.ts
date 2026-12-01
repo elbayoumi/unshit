@@ -1,15 +1,66 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import ts from 'typescript';
 import type { FileEntry, Finding, Patch } from '../../contracts.js';
 import type { ScanResult } from '../scanner.js';
 import { applyEdits, escapeRegExp, expectedManifest, removalEdits } from './manifest-json.js';
+import {
+  collectToolConfigFiles,
+  configuredByTopLevelKey,
+  isConfigFileNamed,
+  commandsReference,
+} from '../../detectors/deps-shared.js';
+import {
+  binNames,
+  manifestCommands,
+  mentionsToken,
+  isImplicitlyRequired,
+  eslintShorthandUsed,
+  nodeModulesPaths,
+} from '../../detectors/deps-usage.js';
+import { compilesOwnStyles, peerCredited } from '../../detectors/deps-peers.js';
 
 const RULE = 'deps/unused-dependency';
 const DEP_SECTIONS = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'] as const;
 
 export function isUnusedDependencyRule(ruleId: string): boolean {
   return ruleId === RULE;
+}
+
+const LOCKFILE_INSTALLERS: Array<[lockfile: string, command: string]> = [
+  ['package-lock.json', 'npm install'],
+  ['npm-shrinkwrap.json', 'npm install'],
+  ['pnpm-lock.yaml', 'pnpm install'],
+  ['yarn.lock', 'yarn install'],
+  ['bun.lock', 'bun install'],
+  ['bun.lockb', 'bun install'],
+];
+
+/**
+ * Names the lockfiles that dependency removals leave stale: those in the nearest
+ * directory, from each edited package.json up to the root, that has any.
+ * Lockfiles are never edited here and no install is run.
+ */
+export function lockfileNotes(rootDir: string, patches: Patch[], dryRun: boolean): string[] {
+  const notes = new Set<string>();
+  for (const patch of patches) {
+    if (!isUnusedDependencyRule(patch.ruleId)) continue;
+    let dir = posixDirname(patch.file);
+    for (;;) {
+      const found = LOCKFILE_INSTALLERS
+        .map(([lockfile, command]) => ({ rel: dir ? `${dir}/${lockfile}` : lockfile, command }))
+        .filter(({ rel }) => existsSync(join(rootDir, rel)));
+      for (const { rel, command } of found) {
+        const state = dryRun
+          ? 'will be out of date after `--apply` removes dependencies'
+          : 'is out of date after removing dependencies';
+        notes.add(`\`${rel}\` ${state}: run \`${command}\` and commit the updated lockfile.`);
+      }
+      if (found.length > 0 || !dir) break;
+      dir = posixDirname(dir);
+    }
+  }
+  return [...notes].sort();
 }
 
 interface UnusedDependencySkip {
@@ -83,6 +134,7 @@ function collectRegexSpecs(content: string, out: string[]): void {
     /\bfrom\s+["']([^"'\n]+)["']/g,
     /\bimport\s*\(\s*["']([^"'\n]+)["']/g,
     /\brequire\s*\(\s*["']([^"'\n]+)["']/g,
+    /\/\/\/\s*<reference\s+types=["']([^"'\n]+)["']/g,
   ];
   for (const re of patterns) {
     for (const m of content.matchAll(re)) if (m[1]) out.push(m[1]);
@@ -97,6 +149,10 @@ function specTexts(file: FileEntry): string[] {
   if (file.sourceFile) {
     for (const stmt of file.sourceFile.statements) collectStatementSpecs(stmt, add);
     collectNodeSpecs(file.sourceFile, add);
+    const typeRefs = (file.sourceFile as unknown as { typeReferenceDirectives?: readonly { fileName: string }[] }).typeReferenceDirectives;
+    if (typeRefs) {
+      for (const ref of typeRefs) if (ref.fileName) out.push(ref.fileName);
+    }
   } else {
     collectRegexSpecs(file.content, out);
   }
@@ -106,7 +162,8 @@ function specTexts(file: FileEntry): string[] {
 /** Package names referenced by any import form in the scanned source set. */
 function usedPackageNames(scan: ScanResult): Set<string> {
   const used = new Set<string>();
-  for (const file of scan.files) {
+  const allFiles = [...scan.files, ...(scan.usageSources ?? [])];
+  for (const file of allFiles) {
     for (const spec of specTexts(file)) {
       if (spec.startsWith('node:')) {
         const rest = spec.slice('node:'.length);
@@ -116,11 +173,14 @@ function usedPackageNames(scan: ScanResult): Set<string> {
       const name = packageName(spec);
       if (name) used.add(name);
     }
-    if (/\.(?:css|scss|sass|less)$/i.test(file.relPath)) {
+    if (/\.(?:css|scss|sass|less|vue|svelte|astro|html)$/i.test(file.relPath)) {
       for (const m of file.content.matchAll(/@(?:plugin|import|config|use|require)\s+["']([^"']+)["']/g)) {
         const name = packageName((m[1] ?? '').replace(/^~/, ''));
         if (name) used.add(name);
       }
+    }
+    for (const name of nodeModulesPaths(file.content)) {
+      used.add(name);
     }
   }
   return used;
@@ -142,6 +202,16 @@ function listNames(directory: string): string[] {
   }
 }
 
+function readDeclared(raw: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    return parsed as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
 /** Manifest text minus dependency sections, so the key being removed is not a "reference". */
 function manifestFieldsText(raw: string): string {
   try {
@@ -160,28 +230,82 @@ function manifestFieldsText(raw: string): string {
  * config files in the owning package/root and CI workflow scripts. Any hit
  * means the key must be left in place.
  */
-function externalReference(scan: ScanResult, ownerRel: string, name: string): string | null {
+function externalReference(scan: ScanResult, ownerRel: string, name: string, used: Set<string>): string | null {
+  const ownerDir = posixDirname(ownerRel);
+  const pkgDirAbs = join(scan.rootDir, ownerDir);
+  const bins = binNames(name, pkgDirAbs, scan.rootDir);
+
   for (const rel of scan.manifests ?? []) {
-    const text = manifestFieldsText(readText(join(scan.rootDir, rel)));
-    if (mentionsName(text, name)) return `\`${name}\` still referenced by ${rel} (scripts or config field)`;
-  }
-  const dirs = new Set(['', posixDirname(ownerRel)]);
-  for (const dir of dirs) {
-    const absDir = join(scan.rootDir, dir);
-    for (const entry of listNames(absDir)) {
-      if (!/(config|rc)(\.|$)/i.test(entry) || entry.endsWith('.lock')) continue;
-      if (mentionsName(readText(join(absDir, entry)), name)) {
-        return `\`${name}\` still referenced by config file ${dir ? `${dir}/` : ''}${entry}`;
+    const raw = readText(join(scan.rootDir, rel));
+    const parsed = readDeclared(raw);
+    if (parsed) {
+      if (configuredByTopLevelKey(parsed, name)) {
+        return `\`${name}\` configured by top-level field in ${rel}`;
+      }
+      const scripts = (parsed.scripts && typeof parsed.scripts === 'object' && !Array.isArray(parsed.scripts))
+        ? (parsed.scripts as Record<string, unknown>)
+        : {};
+      if (commandsReference(manifestCommands(parsed), scripts, name, bins)) {
+        return `\`${name}\` binary used by scripts in ${rel}`;
       }
     }
-  }
-  const workflows = join(scan.rootDir, '.github', 'workflows');
-  for (const entry of listNames(workflows)) {
-    if (!/\.ya?ml$/i.test(entry)) continue;
-    if (mentionsName(readText(join(workflows, entry)), name)) {
-      return `\`${name}\` still referenced by CI workflow .github/workflows/${entry}`;
+    const text = manifestFieldsText(raw);
+    if (mentionsToken(text, name)) {
+      return `\`${name}\` still referenced by ${rel} (scripts or config field)`;
     }
   }
+
+  const toolFiles = collectToolConfigFiles(scan.rootDir, ownerDir, scan.manifests);
+  const configTexts = toolFiles.map((f) => f.content);
+
+  for (const file of toolFiles) {
+    if (isConfigFileNamed(file.fileName, name)) {
+      return `\`${name}\` configured by file ${file.relPath}`;
+    }
+    if (mentionsToken(file.content, name)) {
+      const isCi = /(^|\/)(\.github\/workflows|\.circleci|\.buildkite|\.woodpecker|\.gitlab)\/|(^|\/)\.gitlab-ci\.ya?ml$/i.test(file.relPath);
+      return `\`${name}\` still referenced by ${isCi ? 'CI workflow' : 'config file'} ${file.relPath}`;
+    }
+  }
+
+  const ownerRaw = readText(join(scan.rootDir, ownerRel));
+  const ownerParsed = readDeclared(ownerRaw) ?? {};
+  const declared = new Set<string>();
+  for (const s of ['dependencies', 'devDependencies'] as const) {
+    const v = ownerParsed[s];
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      for (const k of Object.keys(v as object)) declared.add(k);
+    }
+  }
+  const commands = manifestCommands(ownerParsed);
+  const ownedDirs = (ownerDir ? [ownerDir] : ['', ...(scan.manifests ?? [])
+    .filter((m) => /\/package\.json$/.test(m)).map((m) => m.slice(0, m.lastIndexOf('/')))])
+    .map((d) => join(scan.rootDir, d));
+  if (isImplicitlyRequired(name, { declared, commands, configTexts, manifest: ownerParsed, dirs: ownedDirs })) {
+    return `\`${name}\` implicitly required by tooling`;
+  }
+
+  const eslintTexts = [
+    ...toolFiles.filter((f) => /eslint/i.test(f.fileName)).map((f) => f.content),
+    JSON.stringify(ownerParsed.eslintConfig ?? ''),
+  ];
+  if (eslintShorthandUsed(name, eslintTexts)) {
+    return `\`${name}\` referenced by ESLint shorthand in config`;
+  }
+
+  if (compilesOwnStyles({ rootDir: scan.rootDir, pkgDirAbs, files: scan.files, manifestCache: new Map() }, name)) {
+    return `\`${name}\` compiles project stylesheets`;
+  }
+
+  const peerCredit = peerCredited(
+    { rootDir: scan.rootDir, pkgDirAbs, files: scan.files, manifestCache: new Map() },
+    used,
+    new Set([name]),
+  );
+  if (peerCredit.has(name)) {
+    return `\`${name}\` required as a peer dependency`;
+  }
+
   return null;
 }
 
@@ -199,16 +323,6 @@ function groupFindingsByFile(findings: Finding[]): Map<string, Finding[]> {
     byFile.set(finding.file, list);
   }
   return byFile;
-}
-
-function readDeclared(raw: string): Record<string, unknown> | null {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
-    return parsed as Record<string, unknown>;
-  } catch {
-    return null;
-  }
 }
 
 function isDeclaredKey(declared: Record<string, unknown>, name: string): boolean {
@@ -239,7 +353,7 @@ function selectRemovable(
     } else if (used.has(name)) {
       skip(finding, `\`${name}\` still imported (or required) by a scanned file anywhere in the project`);
     } else {
-      const external = externalReference(scan, relPath, name);
+      const external = externalReference(scan, relPath, name, used);
       if (external) skip(finding, external);
       else removable.push(finding);
     }

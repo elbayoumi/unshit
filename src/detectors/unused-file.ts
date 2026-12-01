@@ -2,7 +2,9 @@ import ts from 'typescript';
 import { join } from 'node:path';
 import type { Detector, DetectorContext, FileEntry, Finding } from '../contracts.js';
 import { isDeclarationFile } from '../core/declaration-file.js';
-import { buildImportGraph, createTsSpecResolver } from '../core/import-graph.js';
+import { buildImportGraph, createTsSpecResolver, jsdocImportSpecs, referencePathSpec } from '../core/import-graph.js';
+import { COMPONENT_EXTS, MDX_EXTS } from '../core/import-graph/constants.js';
+import { extractScriptBlocks } from '../core/import-graph/ts.js';
 import { entryPointFileSet } from './dead-exports.js';
 import { collectModuleSpecs, safeReadText } from './deps-shared.js';
 import { collectPathLiteralRefTargets, resolveExactRef } from './path-literals.js';
@@ -109,16 +111,33 @@ function collectConfigRefTargets(ctx: DetectorContext): Set<string> {
   return used;
 }
 
-/** Resolved targets of dynamic `import()` calls, reusing the memoized spec collection. */
+function sourceFilesOf(file: FileEntry): ts.SourceFile[] {
+  if (file.sourceFile) return [file.sourceFile];
+  if (COMPONENT_EXTS.has(file.ext) || MDX_EXTS.has(file.ext)) {
+    return extractScriptBlocks(file).map((b) => b.sourceFile);
+  }
+  return [];
+}
+
+/** Resolved targets of `import()` calls and `import('./x').T` types, reusing the memoized spec collection. */
 function dynamicImportTargets(ctx: DetectorContext): Set<string> {
   const resolve = createTsSpecResolver(ctx);
   const targets = new Set<string>();
-  for (const file of ctx.files) {
-    if (!file.sourceFile) continue;
-    for (const spec of collectModuleSpecs(file)) {
-      if (spec.kind !== 'dynamic-import') continue;
-      const res = resolve(spec.text, file);
-      if (res.internal && res.target) targets.add(res.target);
+  for (const file of [...ctx.files, ...(ctx.usageSources ?? [])]) {
+    if (file.sourceFile) {
+      for (const spec of collectModuleSpecs(file)) {
+        if (!spec.kind) continue;
+        const res = resolve(spec.text, file);
+        if (res.internal && res.target) targets.add(res.target);
+      }
+      continue;
+    }
+    for (const sf of sourceFilesOf(file)) {
+      for (const spec of collectModuleSpecs({ ...file, sourceFile: sf })) {
+        if (!spec.kind) continue;
+        const res = resolve(spec.text, file);
+        if (res.internal && res.target) targets.add(res.target);
+      }
     }
   }
   return targets;
@@ -151,13 +170,19 @@ function typeOnlyImportTargets(ctx: DetectorContext): Set<string> {
     const res = resolve(spec, file);
     if (res.internal && res.target) targets.add(res.target);
   };
-  for (const file of ctx.files) {
-    if (!file.sourceFile) continue;
-    for (const stmt of file.sourceFile.statements) {
-      if (ts.isImportDeclaration(stmt) && ts.isStringLiteral(stmt.moduleSpecifier)) {
-        if (isAllTypeOnlyImport(stmt.importClause)) add(stmt.moduleSpecifier.text, file);
-      } else if (ts.isExportDeclaration(stmt) && stmt.moduleSpecifier && ts.isStringLiteral(stmt.moduleSpecifier)) {
-        if (isAllTypeOnlyExport(stmt)) add(stmt.moduleSpecifier.text, file);
+  for (const file of [...ctx.files, ...(ctx.usageSources ?? [])]) {
+    for (const sf of sourceFilesOf(file)) {
+      for (const ref of sf.referencedFiles) add(referencePathSpec(ref.fileName), file);
+      for (const spec of jsdocImportSpecs(sf)) add(spec, file);
+      for (const stmt of sf.statements) {
+        if (ts.isImportDeclaration(stmt) && ts.isStringLiteral(stmt.moduleSpecifier)) {
+          if (isAllTypeOnlyImport(stmt.importClause)) add(stmt.moduleSpecifier.text, file);
+        } else if (ts.isExportDeclaration(stmt) && stmt.moduleSpecifier && ts.isStringLiteral(stmt.moduleSpecifier)) {
+          if (isAllTypeOnlyExport(stmt)) add(stmt.moduleSpecifier.text, file);
+        } else if (ts.isImportEqualsDeclaration(stmt) && ts.isExternalModuleReference(stmt.moduleReference)
+          && ts.isStringLiteral(stmt.moduleReference.expression)) {
+          add(stmt.moduleReference.expression.text, file); // `import type x = require()` has no graph edge
+        }
       }
     }
   }

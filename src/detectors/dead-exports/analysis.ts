@@ -1,24 +1,81 @@
 import ts from 'typescript';
 import type { DetectorContext, FileEntry } from '../../contracts.js';
 import { createTsSpecResolver } from '../../core/import-graph.js';
+import { COMPONENT_EXTS, MDX_EXTS } from '../../core/import-graph/constants.js';
+import { extractComponentScript, extractMdxScript } from '../../walker.js';
 import { entryPointFileSet, typeEntryPointFileSet, valueOnlyEntryPointFileSet } from './entries.js';
-import type { ExportDecl, ReexportInfo, Analysis, FileAnalysis, AnalysisState } from './handlers.js';
+import type { ReexportInfo, Analysis, FileAnalysis, AnalysisState } from './handlers.js';
 import { processStatementsFirstPass, walkDynamic, processNamespaceUsage, recordExports, consume } from './handlers.js';
 import {
-  FRAMEWORK_EXPORTS,
   TS_LIKE,
-  IDENT_RE,
-  ASSET_SPEC_RE,
   STAR,
   TYPE_MARK,
   TYPES_STAR,
   VALUES_STAR,
-  leftmost,
-  isDeclarationName,
-  posixJoin,
 } from './utils.js';
 
 const analysisCache = new WeakMap<DetectorContext, Analysis>();
+
+function extractTemplateText(content: string, ext: string): string {
+  let text = content;
+  if (ext === '.astro') {
+    text = text.replace(/^\uFEFF?\s*---\r?\n[\s\S]*?\r?\n---/, (m) => m.replace(/[^\r\n]/g, ' '));
+  }
+  text = text.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, (m) => m.replace(/[^\r\n]/g, ' '));
+  return text.replace(/<!--[\s\S]*?-->/g, (m) => m.replace(/[^\r\n]/g, ' '));
+}
+
+function applyComponentTemplateNamespaceUsage(fa: FileAnalysis): void {
+  if (!COMPONENT_EXTS.has(fa.file.ext) || fa.nsLocals.size === 0) return;
+  const templateText = extractTemplateText(fa.file.content, fa.file.ext);
+  for (const local of fa.nsLocals.keys()) {
+    const entry = fa.nsMembers.get(local);
+    if (!entry) continue;
+    const esc = local.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const memberRe = new RegExp(`(?<![A-Za-z0-9_$.-])${esc}(?![A-Za-z0-9_$])\\s*(?:\\?\\.)?\\.\\s*([A-Za-z_$][\\w$]*)`, 'g');
+    for (const m of templateText.matchAll(memberRe)) {
+      if (m[1]) entry.members.add(m[1]);
+    }
+    const bareRe = new RegExp(`(?<![A-Za-z0-9_$.-])${esc}(?![A-Za-z0-9_$])(?!\\s*(?:\\?\\.)?\\.\\s*[A-Za-z_$]|[-:=])`, 'g');
+    if (bareRe.test(templateText)) entry.star = true;
+  }
+}
+
+function parseUsageSourceFile(file: FileEntry): ts.SourceFile | null {
+  if (file.sourceFile) return file.sourceFile;
+  if (COMPONENT_EXTS.has(file.ext)) {
+    const { text, lang } = extractComponentScript(file.content, file.ext);
+    return ts.createSourceFile(
+      file.relPath,
+      text,
+      ts.ScriptTarget.Latest,
+      true,
+      lang === 'ts' ? ts.ScriptKind.TS : ts.ScriptKind.JS,
+    );
+  }
+  if (MDX_EXTS.has(file.ext)) {
+    const { text } = extractMdxScript(file.content);
+    return ts.createSourceFile(file.relPath, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  }
+  return null;
+}
+
+function processUsageOnly(state: AnalysisState, file: FileEntry, sf: ts.SourceFile): void {
+  const reexp: ReexportInfo = { named: [], stars: [] };
+  state.reexports.set(file.relPath, reexp);
+  const bindings = new Map<string, { target: string | null; internal: boolean; imported: string }>();
+  const nsLocals = new Map<string, { target: string | null; internal: boolean }>();
+  const topLevelKinds = new Map<string, boolean>();
+  const nsMembers = new Map<string, { members: Set<string>; star: boolean }>();
+  const fa: FileAnalysis = { state, file, sf, bindings, nsLocals, topLevelKinds, reexp, nsMembers };
+  processStatementsFirstPass(fa);
+  walkDynamic(fa);
+  applyComponentTemplateNamespaceUsage(fa);
+  processNamespaceUsage(fa);
+  if (reexp.named.length > 0 || reexp.stars.length > 0) {
+    consume(state, file.relPath, STAR);
+  }
+}
 
 function createState(ctx: DetectorContext): AnalysisState {
   const fileSet = new Set(ctx.files.map((f) => f.relPath));
@@ -42,15 +99,12 @@ function processFile(state: AnalysisState, file: FileEntry): void {
   if (state.valueOnlyEntryPoints.has(file.relPath)) consume(state, file.relPath, VALUES_STAR);
   else if (state.entryPoints.has(file.relPath)) consume(state, file.relPath, STAR);
   if (state.typeEntryPoints.has(file.relPath)) consume(state, file.relPath, TYPES_STAR);
-  if (!file.sourceFile) {
-    if (/\.(vue|svelte|astro)$/.test(file.relPath)) {
-      IDENT_RE.lastIndex = 0;
-      let m: RegExpExecArray | null;
-      while ((m = IDENT_RE.exec(file.content)) !== null) state.fuzzy.add(m[0]);
-    }
+  if (COMPONENT_EXTS.has(file.ext) || MDX_EXTS.has(file.ext)) {
+    const sf = parseUsageSourceFile(file);
+    if (sf) processUsageOnly(state, file, sf);
     return;
   }
-  if (!TS_LIKE.has(file.ext)) return;
+  if (!file.sourceFile || !TS_LIKE.has(file.ext)) return;
   const sf = file.sourceFile;
   const reexp: ReexportInfo = { named: [], stars: [] };
   state.reexports.set(file.relPath, reexp);
@@ -70,6 +124,10 @@ export function analyze(ctx: DetectorContext): Analysis {
   if (cached) return cached;
   const state = createState(ctx);
   for (const file of ctx.files) processFile(state, file);
+  for (const file of ctx.usageSources ?? []) {
+    const sf = parseUsageSourceFile(file);
+    if (sf) processUsageOnly(state, file, sf);
+  }
 
   while (state.queue.length > 0) {
     const [file, name] = state.queue.pop()!;

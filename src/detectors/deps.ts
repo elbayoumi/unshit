@@ -1,66 +1,19 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { Detector, DetectorContext, FileEntry, Finding } from '../contracts.js';
 import {
   collectModuleSpecs, collectModuleSpecsFromContext, collectUsedNames,
   isBareSpec, isCommonTooling, isConfigFileNamed, keyLine, packageName,
   readJson, safeReadText, safeReaddirNames, commandsReference,
+  configuredByTopLevelKey, collectToolConfigFiles,
 } from './deps-shared.js';
 import {
   binNames, eslintShorthandUsed, isImplicitlyRequired, manifestCommands,
   mentionsString, mentionsToken, sharedConfigTexts, withoutCommentLines,
   nodeModulesPaths,
 } from './deps-usage.js';
+import { findNearestDocusaurusSiteDir } from '../core/import-graph/util.js';
 import { compilesOwnStyles, peerCredited, type ManifestCache } from './deps-peers.js';
-
-/* ------------------------------------------------------------------ *
- * Package.json top-level config keys
- *
- * A dependency counts as used when its exact package name — or, for
- * known tools, the documented top-level config key — appears as a
- * top-level key of the package.json that declares it. Exact key match
- * only, no substring matching. In a monorepo a matching key in the
- * root package.json also counts; keys in unrelated workspace packages
- * do not.
- * ------------------------------------------------------------------ */
-
-/** Known tools whose documented top-level package.json key differs from the package name. */
-const CONFIG_KEY_ALIASES: Readonly<Record<string, readonly string[]>> = {
-  eslint: ['eslintConfig'],
-  prettier: ['prettier'],
-  jest: ['jest'],
-  '@babel/core': ['babel'],
-  stylelint: ['stylelint'],
-  commitlint: ['commitlint'],
-  'lint-staged': ['lint-staged'],
-  nyc: ['nyc'],
-  ava: ['ava'],
-  c8: ['c8'],
-  xo: ['xo'],
-  browserslist: ['browserslist'],
-  'remark-cli': ['remarkConfig'],
-};
-
-/**
- * Standard package.json fields. A dependency that happens to share one of
- * these names (e.g. a package called `module` next to a `"module"` entry
- * point field) is not configured by it.
- */
-const STANDARD_PACKAGE_FIELDS: ReadonlySet<string> = new Set([
-  'name', 'version', 'description', 'keywords', 'homepage', 'bugs', 'license',
-  'author', 'contributors', 'funding', 'files', 'main', 'module', 'browser',
-  'types', 'typings', 'type', 'exports', 'imports', 'bin', 'man', 'directories',
-  'repository', 'scripts', 'config', 'dependencies', 'devDependencies',
-  'peerDependencies', 'peerDependenciesMeta', 'optionalDependencies',
-  'bundleDependencies', 'bundledDependencies', 'overrides', 'resolutions',
-  'engines', 'os', 'cpu', 'private', 'publishConfig', 'workspaces',
-  'packageManager', 'sideEffects',
-]);
-
-function hasTopLevelKey(pkg: Record<string, unknown>, key: string): boolean {
-  if (STANDARD_PACKAGE_FIELDS.has(key)) return false;
-  return Object.prototype.hasOwnProperty.call(pkg, key);
-}
 
 /** A `@types/x` package counts as unused when `x` itself is unused in the same package. */
 function addUnusedTypes(deps: Map<string, unknown>, unusedRuntime: Set<string>, used: Set<string>): void {
@@ -70,16 +23,6 @@ function addUnusedTypes(deps: Map<string, unknown>, unusedRuntime: Set<string>, 
     const runtime = base.includes('__') ? `@${base.replace('__', '/')}` : base;
     if (unusedRuntime.has(runtime) && !used.has(name)) unusedRuntime.add(name);
   }
-}
-
-/** True when `name` (or a documented config-key alias for it) is an exact top-level key of `pkg`. */
-function configuredByTopLevelKey(pkg: Record<string, unknown>, name: string): boolean {
-  if (hasTopLevelKey(pkg, name)) return true;
-  const aliases = CONFIG_KEY_ALIASES[name];
-  if (aliases) {
-    for (const key of aliases) if (hasTopLevelKey(pkg, key)) return true;
-  }
-  return false;
 }
 
 export const unusedDependencyDetector: Detector = {
@@ -172,14 +115,26 @@ export const unusedDependencyDetector: Detector = {
     };
     const workflowTexts = (): string[] => {
       const out: string[] = [];
-      try {
-        for (const entry of readdirSync(join(ctx.rootDir, '.github', 'workflows'), { withFileTypes: true })) {
-          if (entry.isFile() && /\.ya?ml$/i.test(entry.name)) out.push(withoutCommentLines(entry.name, safeReadText(join(ctx.rootDir, '.github', 'workflows', entry.name))));
-        }
-      } catch { /* no workflows */ }
+      const workflowDirs = [
+        join(ctx.rootDir, '.github', 'workflows'),
+        join(ctx.rootDir, '.circleci'),
+        join(ctx.rootDir, '.buildkite'),
+        join(ctx.rootDir, '.woodpecker'),
+        join(ctx.rootDir, '.gitlab'),
+      ];
+      for (const wDir of workflowDirs) {
+        try {
+          for (const entry of readdirSync(wDir, { withFileTypes: true })) {
+            if (entry.isFile() && /\.ya?ml$/i.test(entry.name)) {
+              out.push(withoutCommentLines(entry.name, safeReadText(join(wDir, entry.name))));
+            }
+          }
+        } catch { /* no workflows */ }
+      }
       return out;
     };
     const workflows = workflowTexts();
+    const rootToolConfigFiles = collectToolConfigFiles(ctx.rootDir, '', ctx.manifests);
     const packageDeps = (pkg: Record<string, unknown>): Map<string, unknown> => {
       const deps = new Map<string, unknown>();
       for (const section of ['dependencies', 'devDependencies'] as const) {
@@ -196,15 +151,15 @@ export const unusedDependencyDetector: Detector = {
       const scripts = (pkg.scripts && typeof pkg.scripts === 'object' && !Array.isArray(pkg.scripts)) ? pkg.scripts as Record<string, unknown> : {};
       const commands = manifestCommands(pkg);
       const pkgDirAbs = join(ctx.rootDir, dir);
-      const dirFiles = safeReaddirNames(pkgDirAbs);
-      const configNames = dirFiles.filter((f) => /(config|rc)(\.|$)/i.test(f) && !f.endsWith('.lock'));
-      const ownConfigTexts = configNames.map((f) => withoutCommentLines(f, safeReadText(join(pkgDirAbs, f))));
+      const pkgToolConfigFiles = dir ? collectToolConfigFiles(ctx.rootDir, dir, ctx.manifests) : rootToolConfigFiles;
+      const ownConfigTexts = pkgToolConfigFiles.map((f) => f.content);
       const configTexts = [...ownConfigTexts, ...sharedConfigTexts(ownConfigTexts, workspaces)];
       const eslintTexts = [
-        ...configTexts.filter((_, i) => /eslint/i.test(configNames[i] ?? '')),
+        ...pkgToolConfigFiles.filter((f) => /eslint/i.test(f.fileName)).map((f) => f.content),
         JSON.stringify(pkg.eslintConfig ?? ''),
       ];
       const declared = new Set(deps.keys());
+      const ownedDirs = (dir ? [dir] : ['', ...manifests.keys()]).map((d) => join(ctx.rootDir, d));
       const unusedRuntime = new Set<string>();
       const otherFileTexts = files.filter((f) => !usageOnly.has(f) && !/(^|\/)package\.json$/.test(f.relPath)).map((f) => f.content);
       const ownedManifests = (ctx.manifests ?? []).filter((m) => ownerOf(m) === dir && !/(^|\/)package\.json$/.test(m));
@@ -221,11 +176,11 @@ export const unusedDependencyDetector: Detector = {
         if (used.has(name)) continue;
         const bins = binNames(name, pkgDirAbs, ctx.rootDir);
         if (commandsReference(commands, scripts, name, bins) || commandFrom(dir, name, bins)) continue;
-        if (isImplicitlyRequired(name, { declared, commands, configTexts })) continue;
+        if (isImplicitlyRequired(name, { declared, commands, configTexts, manifest: pkg, dirs: ownedDirs })) continue;
         if (eslintShorthandUsed(name, eslintTexts)) continue;
         if (compilesOwnStyles({ rootDir: ctx.rootDir, pkgDirAbs, files, manifestCache }, name)) continue;
         if (configured(name)) continue;
-        if (dirFiles.some((f) => isConfigFileNamed(f, name))) continue;
+        if (pkgToolConfigFiles.some((f) => isConfigFileNamed(f.fileName, name))) continue;
         if (referencedElsewhere(name)) continue;
         unusedRuntime.add(name);
       }
@@ -381,12 +336,18 @@ export const unlistedDependencyDetector: Detector = {
     const projectName = typeof pkg.name === 'string' ? pkg.name : null;
     for (const file of ctx.files) declaredFor(file.relPath);
     const aliases = tsconfigAliasKeys(ctx.rootDir);
+    const fileSet = new Set(ctx.files.map((f) => f.relPath));
+    const manifestSet = new Set(ctx.manifests);
+    const siteCache = new Map<string, string | null>();
+    const inDocusaurusSite = (absPath: string): boolean =>
+      findNearestDocusaurusSiteDir(dirname(absPath), ctx.rootDir, fileSet, manifestSet, siteCache) !== null;
 
     const findings: Finding[] = [];
     const seen = new Set<string>();
     for (const file of ctx.files) {
       if (/(^|\/)(docs|fixtures|__fixtures__|examples)\//.test(file.relPath)) continue;
       for (const spec of collectModuleSpecs(file)) {
+        if (spec.text.startsWith('@site/') && inDocusaurusSite(file.absPath)) continue;
         const name = unlistedSpecName(spec.text, aliases, rootDeclared, declaredFor(file.relPath), workspaceNames, projectName);
         if (!name) continue;
         const key = `${file.relPath}|${name}`;

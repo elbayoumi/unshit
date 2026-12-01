@@ -18,10 +18,33 @@ const MANIFEST_NAMES = new Set([
   'pyproject.toml',
   'angular.json',
 ]);
+const DOCUSAURUS_CONFIG_RE = /^docusaurus\.config\.[cm]?[jt]s$/i;
 
 /** Component formats whose script blocks can import packages but are not scanned as sources by default. */
 const COMPONENT_EXTS = new Set(['.vue', '.svelte', '.astro']);
+const MDX_EXTS = new Set(['.mdx', '.md']);
 const SCRIPT_BLOCK_RE = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+/** A `<script>` open tag, self-closing or not. */
+const SCRIPT_TAG_RE = /<script\b((?:"[^"]*"|'[^']*'|[^"'>])*)>/gi;
+const SCRIPT_SRC_RE = /(?:^|\s)src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i;
+const LOCAL_SPEC_RE = /^(?:\.{1,2}\/|[@~#]\/)/;
+
+/**
+ * `<script src="./x">` hands the whole of `x` to the component, so it counts as
+ * re-exporting every export of `x`, the default one included. Returns that as
+ * single-line statements with the offset of each tag.
+ */
+export function scriptSrcReferences(content: string): Array<{ index: number; statements: string }> {
+  const references: Array<{ index: number; statements: string }> = [];
+  for (const m of content.matchAll(SCRIPT_TAG_RE)) {
+    const src = SCRIPT_SRC_RE.exec(m[1] ?? '');
+    const spec = src?.[1] ?? src?.[2] ?? src?.[3];
+    if (!spec || !LOCAL_SPEC_RE.test(spec)) continue;
+    const quoted = JSON.stringify(spec);
+    references.push({ index: m.index, statements: `export * from ${quoted};export { default } from ${quoted};` });
+  }
+  return references;
+}
 
 /**
  * Returns the script text of a .vue/.svelte/.astro file: every `<script>` block
@@ -33,26 +56,108 @@ export function extractComponentScript(content: string, ext: string): { text: st
   let lang: 'ts' | 'js' = 'js';
   const keep = (start: number, end: number): void => { for (let i = start; i < end; i += 1) kept[i] = true; };
   if (ext === '.astro') {
-    const fm = /^\s*---\r?\n([\s\S]*?)\r?\n---/.exec(content);
-    if (fm) { keep(fm.index + fm[0].indexOf(fm[1]!), fm.index + fm[0].indexOf(fm[1]!) + fm[1]!.length); lang = 'ts'; }
+    const fm = /^\uFEFF?\s*---\r?\n([\s\S]*?)\r?\n---/.exec(content);
+    if (fm) {
+      const bodyStart = fm.index + fm[0].indexOf('\n') + 1;
+      keep(bodyStart, bodyStart + fm[1]!.length);
+      lang = 'ts';
+    }
   }
   for (const m of content.matchAll(SCRIPT_BLOCK_RE)) {
     const attrs = m[1] ?? '';
     if (/\bsrc\s*=/.test(attrs) || /\btype\s*=\s*["'](?!module|text\/javascript|text\/typescript)/i.test(attrs)) continue;
-    if (/\blang\s*=\s*["']tsx?["']/i.test(attrs)) lang = 'ts';
+    if (/\blang\s*=\s*(?:"(?:tsx?|typescript)"|'(?:tsx?|typescript)'|tsx?\b)/i.test(attrs)) lang = 'ts';
     const bodyStart = (m.index ?? 0) + m[0].indexOf('>') + 1;
     keep(bodyStart, bodyStart + (m[2] ?? '').length);
   }
+  const inserted = new Map(scriptSrcReferences(content).map((r) => [r.index, r.statements]));
   let text = '';
   for (let i = 0; i < content.length; i += 1) {
+    text += inserted.get(i) ?? '';
     const ch = content[i]!;
     text += kept[i] || ch === '\n' || ch === '\r' ? ch : ' ';
   }
   return { text, lang };
 }
 
+function isValidMdxImportChunk(chunk: string): boolean {
+  const sf = ts.createSourceFile('mdx-chunk.tsx', chunk, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const diags = (sf as unknown as { parseDiagnostics?: unknown[] }).parseDiagnostics;
+  if (diags && diags.length > 0) return false;
+  if (sf.statements.length === 0) return false;
+  return sf.statements.every((stmt) =>
+    (ts.isImportDeclaration(stmt) && ts.isStringLiteral(stmt.moduleSpecifier))
+    || (ts.isExportDeclaration(stmt) && !!stmt.moduleSpecifier && ts.isStringLiteral(stmt.moduleSpecifier)));
+}
+
+/**
+ * Extracts valid top-level ESM import/re-export statements from an MDX/MD file,
+ * ignoring YAML frontmatter and fenced code blocks while preserving line numbers.
+ */
+export function extractMdxScript(content: string): { text: string; lang: 'ts' } {
+  const lines = content.split(/\r?\n/);
+  const keptLines = new Array<boolean>(lines.length).fill(false);
+  let i = 0;
+  // Skip YAML frontmatter at start of file.
+  if (lines[0]?.replace(/^\uFEFF/, '').trim() === '---') {
+    let end = 1;
+    while (end < lines.length && lines[end]!.trim() !== '---') end++;
+    if (end < lines.length) i = end + 1;
+  }
+
+  let fenceChar = '';
+  let fenceLen = 0;
+  for (; i < lines.length; i++) {
+    const line = lines[i]!;
+    const fenceMatch = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fenceMatch) {
+      const marker = fenceMatch[1]!;
+      if (!fenceChar) {
+        fenceChar = marker[0]!;
+        fenceLen = marker.length;
+      } else if (marker[0] === fenceChar && marker.length >= fenceLen && !(fenceMatch[2] ?? '').trim()) {
+        fenceChar = '';
+        fenceLen = 0;
+      }
+      continue;
+    }
+    if (fenceChar) continue;
+    if (!/^ {0,3}(?:import|export)(?:\s|[*{'"`])/.test(line)) continue;
+
+    // Collect a possibly multi-line import/export statement.
+    let end = i;
+    let braceDepth = 0;
+    const countBraces = (s: string): void => {
+      for (const ch of s) {
+        if (ch === '{') braceDepth++;
+        else if (ch === '}' && braceDepth > 0) braceDepth--;
+      }
+    };
+    countBraces(line);
+    while (end + 1 < lines.length) {
+      const cur = lines.slice(i, end + 1).join('\n');
+      if (braceDepth === 0 && (cur.trimEnd().endsWith(';') || /\bfrom\s*["'][^"']+["']/.test(cur) || /^\s*import\s*["'][^"']+["']/.test(cur))) {
+        break;
+      }
+      const next = lines[end + 1]!;
+      if (braceDepth === 0 && (!next.trim() || /^ {0,3}(?:`{3,}|~{3,}|#|<)/.test(next))) break;
+      end++;
+      countBraces(next);
+    }
+
+    const chunk = lines.slice(i, end + 1).join('\n');
+    if (isValidMdxImportChunk(chunk)) {
+      for (let k = i; k <= end; k++) keptLines[k] = true;
+    }
+    i = end;
+  }
+
+  const text = lines.map((line, idx) => (keptLines[idx] ? line : ' '.repeat(line.length))).join('\n');
+  return { text, lang: 'ts' };
+}
+
 function isManifest(name: string): boolean {
-  return MANIFEST_NAMES.has(name) || name.startsWith('next.config.');
+  return MANIFEST_NAMES.has(name) || name.startsWith('next.config.') || DOCUSAURUS_CONFIG_RE.test(name);
 }
 
 function isCompiledBundle(content: string, lines: string[]): boolean {
@@ -181,28 +286,57 @@ interface WalkState {
   paths: string[];
   usagePaths: string[];
   manifests: string[];
+  links: string[];
   ignoreScopes: IgnoreScope[];
 }
 
-async function visitEntry(entry: Dirent, dir: string, state: WalkState): Promise<void> {
+const DOCUSAURUS_MD_DIR_RE = /(?:^|\/)(?:docs|blog|versioned_docs|i18n|src\/pages)(?:\/|$)/;
+
+async function visitEntry(
+  entry: Dirent,
+  dir: string,
+  state: WalkState,
+  inDocusaurusSite: boolean,
+  usageOnlyDir: boolean,
+): Promise<void> {
   if (entry.name.startsWith('.') && entry.name !== '.agent') return;
   const fullPath = join(dir, entry.name);
   const rel = relative(state.rootDir, fullPath).replaceAll('\\', '/');
-  if (isExcludedByConfig(rel, entry.name, state.config.exclude)) return;
+  const excluded = isExcludedByConfig(rel, entry.name, state.config.exclude);
+  const allowDocusaurusDocs = excluded
+    && inDocusaurusSite
+    && entry.isDirectory()
+    && entry.name === 'docs'
+    && !VENDORED_DIR_RE.test(rel)
+    && !matchesExclude(rel, entry.name, state.config.exclude.filter((e) => e.includes('/')));
+  if (excluded && !allowDocusaurusDocs) return;
   if (isIgnored(fullPath, entry.isDirectory(), state.ignoreScopes)) return;
 
   if (entry.isDirectory()) {
-    await walkDirectory(fullPath, state);
+    await walkDirectory(fullPath, state, inDocusaurusSite, usageOnlyDir || allowDocusaurusDocs);
+  } else if (entry.isSymbolicLink()) {
+    state.links.push(fullPath);
   } else if (entry.isFile()) {
     if (GENERATED_FILE_RE.test(entry.name)) return;
-    if (isManifest(entry.name)) state.manifests.push(rel);
     const ext = extname(entry.name).toLowerCase();
+    if (usageOnlyDir) {
+      if (MDX_EXTS.has(ext) || COMPONENT_EXTS.has(ext) || TS_EXTS.has(ext)) state.usagePaths.push(fullPath);
+      return;
+    }
+    if (isManifest(entry.name)) state.manifests.push(rel);
     if (state.includeSet.has(ext)) state.paths.push(fullPath);
-    else if (COMPONENT_EXTS.has(ext)) state.usagePaths.push(fullPath);
+    else if (COMPONENT_EXTS.has(ext) || ext === '.mdx' || (inDocusaurusSite && ext === '.md' && DOCUSAURUS_MD_DIR_RE.test(rel))) {
+      state.usagePaths.push(fullPath);
+    }
   }
 }
 
-async function walkDirectory(dir: string, state: WalkState): Promise<void> {
+async function walkDirectory(
+  dir: string,
+  state: WalkState,
+  inDocusaurusSite = false,
+  usageOnlyDir = false,
+): Promise<void> {
   const entries = await readdir(dir, { withFileTypes: true });
   const gitignore = entries.find((entry) => entry.name === '.gitignore' && entry.isFile());
   let scope: IgnoreScope | undefined;
@@ -211,10 +345,12 @@ async function walkDirectory(dir: string, state: WalkState): Promise<void> {
     scope = { baseDir: dir, rules: parseGitignore(content) };
     state.ignoreScopes.push(scope);
   }
+  const hasDocusaurusConfig = entries.some((entry) => entry.isFile() && DOCUSAURUS_CONFIG_RE.test(entry.name));
+  const siteScope = inDocusaurusSite || hasDocusaurusConfig;
 
   try {
     for (const entry of entries) {
-      await visitEntry(entry, dir, state);
+      await visitEntry(entry, dir, state, siteScope, usageOnlyDir);
     }
   } finally {
     if (scope) state.ignoreScopes.pop();
@@ -225,6 +361,11 @@ function usageEntry(absPath: string, relPath: string, ext: string, content: stri
   if (COMPONENT_EXTS.has(ext)) {
     const { text, lang } = extractComponentScript(content, ext);
     const sourceFile = ts.createSourceFile(relPath, text, ts.ScriptTarget.Latest, true, lang === 'ts' ? ts.ScriptKind.TS : ts.ScriptKind.JS);
+    return { absPath, relPath, ext, content, lines, sourceFile };
+  }
+  if (MDX_EXTS.has(ext)) {
+    const { text } = extractMdxScript(content);
+    const sourceFile = ts.createSourceFile(relPath, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
     return { absPath, relPath, ext, content, lines, sourceFile };
   }
   const sourceFile = TS_EXTS.has(ext)
@@ -239,14 +380,15 @@ function usageEntry(absPath: string, relPath: string, ext: string, content: stri
  * Manifest paths are collected in the same readdir pass, independent of `config.include`.
  *
  * `usageSources` holds files that no rule reports on but whose imports still
- * show that a package is used: compiled bundles (dropped from `files`) and
- * .vue/.svelte/.astro components whose extension is not in `config.include`
- * (parsed from their script blocks only).
+ * show that a package or file is used: compiled bundles (dropped from `files`),
+ * and .vue/.svelte/.astro components (parsed from their script blocks only) and
+ * .mdx pages, plus a Docusaurus site's .md pages (imports only), when their
+ * extension is not in `config.include`.
  */
 export async function collectWorkspace(
   rootDir: string,
   config: UnshitConfig,
-): Promise<{ files: FileEntry[]; manifests: string[]; usageSources: FileEntry[] }> {
+): Promise<{ files: FileEntry[]; manifests: string[]; usageSources: FileEntry[]; links: string[] }> {
   const state: WalkState = {
     rootDir,
     config,
@@ -254,6 +396,7 @@ export async function collectWorkspace(
     paths: [],
     usagePaths: [],
     manifests: [],
+    links: [],
     ignoreScopes: [],
   };
 
@@ -286,7 +429,7 @@ export async function collectWorkspace(
   }
   usageSources.sort((a, b) => a.relPath.localeCompare(b.relPath));
 
-  return { files, manifests, usageSources };
+  return { files, manifests, usageSources, links: state.links };
 }
 
 /** Backward-compatible wrapper: returns only the parsed files. */

@@ -1,9 +1,10 @@
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, type Dirent } from 'node:fs';
 import { builtinModules } from 'node:module';
 import { join } from 'node:path';
 import ts from 'typescript';
 import type { Detector, DetectorContext, FileEntry, Finding } from '../contracts.js';
-import { mentionsToken } from './deps-usage.js';
+import { mentionsToken, withoutCommentLines } from './deps-usage.js';
+import { isToolLoadedFile } from './dead-exports/utils.js';
 
 /* ------------------------------------------------------------------ *
  * Shared helpers
@@ -13,7 +14,7 @@ interface SpecLoc {
   text: string;
   line: number;
   column: number;
-  kind?: 'dynamic-import';
+  kind?: 'dynamic-import' | 'import-type';
 }
 
 function escapeRegExp(text: string): string {
@@ -97,7 +98,7 @@ function collectSpecsFromAst(sf: ts.SourceFile): SpecLoc[] {
   const out: SpecLoc[] = [];
   const visit = (node: ts.Node): void => {
     if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) {
-      out.push(specLocFromNode(sf, node.argument.literal));
+      out.push({ ...specLocFromNode(sf, node.argument.literal), kind: 'import-type' });
     } else if (ts.isCallExpression(node)) {
       const arg0 = node.arguments[0];
       const isDynamicImport = node.expression.kind === ts.SyntaxKind.ImportKeyword;
@@ -271,10 +272,175 @@ export function commandsReference(
     && commands.some((value) => value.split(/\s--\s/).some((part) => scriptInvokesCommand(part, bin))));
 }
 
+/** Known tools whose documented top-level package.json key differs from the package name. */
+const CONFIG_KEY_ALIASES: Readonly<Record<string, readonly string[]>> = {
+  eslint: ['eslintConfig'],
+  prettier: ['prettier'],
+  jest: ['jest'],
+  '@babel/core': ['babel'],
+  stylelint: ['stylelint'],
+  commitlint: ['commitlint'],
+  'lint-staged': ['lint-staged'],
+  nyc: ['nyc'],
+  ava: ['ava'],
+  c8: ['c8'],
+  xo: ['xo'],
+  browserslist: ['browserslist'],
+  'remark-cli': ['remarkConfig'],
+  // `core` is too generic a word to credit by itself.
+  '@swc/core': ['swcrc'],
+};
+
+/**
+ * Standard package.json fields. A dependency that happens to share one of
+ * these names (e.g. a package called `module` next to a `"module"` entry
+ * point field) is not configured by it.
+ */
+const STANDARD_PACKAGE_FIELDS: ReadonlySet<string> = new Set([
+  'name', 'version', 'description', 'keywords', 'homepage', 'bugs', 'license',
+  'author', 'contributors', 'funding', 'files', 'main', 'module', 'browser',
+  'types', 'typings', 'type', 'exports', 'imports', 'bin', 'man', 'directories',
+  'repository', 'scripts', 'config', 'dependencies', 'devDependencies',
+  'peerDependencies', 'peerDependenciesMeta', 'optionalDependencies',
+  'bundleDependencies', 'bundledDependencies', 'overrides', 'resolutions',
+  'engines', 'os', 'cpu', 'private', 'publishConfig', 'workspaces',
+  'packageManager', 'sideEffects',
+]);
+
+function hasTopLevelConfigKey(pkg: Record<string, unknown>, key: string): boolean {
+  if (STANDARD_PACKAGE_FIELDS.has(key)) return false;
+  return Object.prototype.hasOwnProperty.call(pkg, key);
+}
+
+/** True when `name` (or a documented config-key alias for it) is an exact top-level key of `pkg`. */
+export function configuredByTopLevelKey(pkg: Record<string, unknown>, name: string): boolean {
+  if (hasTopLevelConfigKey(pkg, name)) return true;
+  const aliases = CONFIG_KEY_ALIASES[name];
+  if (aliases) {
+    for (const key of aliases) if (hasTopLevelConfigKey(pkg, key)) return true;
+  }
+  return false;
+}
+
+function isLockFileName(name: string): boolean {
+  if (name.endsWith('.lock') || name.endsWith('.lockb')) return true;
+  const lower = name.toLowerCase();
+  return lower === 'package-lock.json'
+    || lower === 'npm-shrinkwrap.json'
+    || lower === 'shrinkwrap.json'
+    || lower === 'pnpm-lock.yaml'
+    || lower === 'pnpm-lock.yml'
+    || lower === 'yarn.lock'
+    || lower === 'bun.lock';
+}
+
+const UPDATE_BOT_CONFIG_RE = /^(\.?renovate(rc)?(\.(json5?|jsonc))?|dependabot\.ya?ml)$/i;
+
+function isToolConfigFile(fileName: string): boolean {
+  if (isLockFileName(fileName)) return false;
+  if (fileName === 'package.json') return false;
+  // Update bots name packages to schedule or ignore them, which is not use.
+  if (UPDATE_BOT_CONFIG_RE.test(fileName)) return false;
+  if (/(config|rc)(\.|$)/i.test(fileName)) return true;
+  if (isToolLoadedFile(fileName)) return true;
+  if (/\.toml$/i.test(fileName)) return true;
+  if (/\.ya?ml$/i.test(fileName)) return true;
+  if (/\.(json|jsonc|json5)$/i.test(fileName)) return true;
+  if (/^Dockerfile(\..+)?$/i.test(fileName) || /\.dockerfile$/i.test(fileName)) return true;
+  if (/^Containerfile(\..+)?$/i.test(fileName)) return true;
+  if (/^Procfile(\..+)?$/i.test(fileName)) return true;
+  return false;
+}
+
+interface ToolConfigFile {
+  relPath: string;
+  fileName: string;
+  content: string;
+}
+
+const COMMON_CONFIG_DIRS = [
+  '.github/workflows',
+  '.github',
+  '.circleci',
+  '.buildkite',
+  '.woodpecker',
+  '.gitlab',
+  '.config',
+  'config',
+  'deploy',
+  'docker',
+  'ci',
+] as const;
+
+export function collectToolConfigFiles(
+  rootDir: string,
+  targetDir: string = '',
+  manifests: readonly string[] = [],
+): ToolConfigFile[] {
+  const dirs = new Set<string>(['']);
+  if (targetDir) {
+    let cur = targetDir;
+    while (cur) {
+      dirs.add(cur);
+      const next = cur.includes('/') ? cur.slice(0, cur.lastIndexOf('/')) : '';
+      cur = next;
+    }
+  }
+  for (const m of manifests) {
+    const d = m.includes('/') ? m.slice(0, m.lastIndexOf('/')) : '';
+    dirs.add(d);
+  }
+  for (const sub of COMMON_CONFIG_DIRS) {
+    dirs.add(sub);
+    if (targetDir) dirs.add(`${targetDir}/${sub}`);
+  }
+
+  const results: ToolConfigFile[] = [];
+  const seenPaths = new Set<string>();
+
+  for (const d of dirs) {
+    const absDir = d ? join(rootDir, d) : rootDir;
+    let entries: Dirent[] = [];
+    try {
+      entries = readdirSync(absDir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.isFile() && !entry.isSymbolicLink()) continue;
+      if (!isToolConfigFile(entry.name)) continue;
+      const relPath = d ? `${d}/${entry.name}` : entry.name;
+      if (seenPaths.has(relPath)) continue;
+      seenPaths.add(relPath);
+      const fullPath = join(absDir, entry.name);
+      const raw = safeReadText(fullPath);
+      if (!raw) continue;
+      const content = withoutCommentLines(entry.name, raw);
+      results.push({ relPath, fileName: entry.name, content });
+    }
+  }
+  return results;
+}
+
 /** Dep referenced by name in a root config-file name, e.g. `xo.config.js` → dep `xo`. */
 export function isConfigFileNamed(base: string, name: string): boolean {
-  return new RegExp(`(^|[^A-Za-z0-9])${escapeRegExp(name)}([^A-Za-z0-9]|$)`).test(base);
+  if (new RegExp(`(^|[^A-Za-z0-9])${escapeRegExp(name)}([^A-Za-z0-9]|$)`).test(base)) return true;
+  const aliases = CONFIG_KEY_ALIASES[name];
+  if (aliases) {
+    for (const alias of aliases) {
+      if (new RegExp(`(^|[^A-Za-z0-9])${escapeRegExp(alias)}([^A-Za-z0-9]|$)`).test(base)) return true;
+    }
+  }
+  if (name.startsWith('@') && !name.startsWith('@types/')) {
+    const unScoped = name.slice(name.indexOf('/') + 1).replace(/^eslint-plugin-?/, '').replace(/-cli$/, '');
+    // Only the tool's own file (`biome.json`, `.swcrc`) counts, not any name containing the word.
+    if (unScoped && !GENERIC_PACKAGE_WORDS.has(unScoped)
+      && new RegExp(`^\\.?${escapeRegExp(unScoped)}(rc)?(\\.|$)`, 'i').test(base)) return true;
+  }
+  return false;
 }
+
+const GENERIC_PACKAGE_WORDS: ReadonlySet<string> = new Set(['cli', 'core', 'node', 'config', 'types', 'app', 'package']);
 
 export function collectUsedNames(specs: SpecLoc[]): Set<string> {
   const names = new Set<string>();

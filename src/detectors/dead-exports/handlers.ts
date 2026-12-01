@@ -47,10 +47,10 @@ export interface AnalysisState {
 
 import ts from 'typescript';
 import type { DetectorContext, FileEntry } from '../../contracts.js';
-import { createTsSpecResolver } from '../../core/import-graph.js';
+import { createTsSpecResolver, jsdocImportSpecs } from '../../core/import-graph.js';
 import { posixJoin } from './utils.js';
 import { leftmost, isDeclarationName } from './utils.js';
-import { STAR, ASSET_SPEC_RE, FRAMEWORK_EXPORTS } from './utils.js';
+import { STAR, ASSET_SPEC_RE, FRAMEWORK_EXPORTS, nextConventionFiles } from './utils.js';
 import { collectNonModuleLoadingPathTargets } from '../path-literals.js';
 
 function handleImportDeclaration(fa: FileAnalysis, stmt: ts.ImportDeclaration): void {
@@ -136,10 +136,24 @@ export function processStatementsFirstPass(fa: FileAnalysis): void {
 function handleDynamicImport(fa: FileAnalysis, node: ts.CallExpression, arg0: ts.Expression, resolve: (spec: string, f: FileEntry) => { internal: boolean; target: string | null }): void {
   const { state, file } = fa;
   const parent = node.parent;
+  if (node.expression.kind === ts.SyntaxKind.ImportKeyword
+    && ts.isPropertyAccessExpression(parent) && parent.expression === node && parent.name.text === 'then'
+    && ts.isCallExpression(parent.parent) && parent.parent.expression === parent) {
+    const callback = parent.parent.arguments[0];
+    if (callback && (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback))
+      && callback.parameters.length === 1 && ts.isIdentifier(callback.parameters[0]!.name)
+      && ts.isPropertyAccessExpression(callback.body)
+      && ts.isIdentifier(callback.body.expression)
+      && callback.body.expression.text === callback.parameters[0]!.name.text) {
+      useSpec(state, file, resolve, (arg0 as ts.StringLiteralLike).text, [callback.body.name.text]);
+      return;
+    }
+  }
   if (ts.isVariableDeclaration(parent) && ts.isObjectBindingPattern(parent.name) && !parent.name.elements.some((e) => e.dotDotDotToken)) {
     const names = parent.name.elements.map((e) => (e.propertyName && ts.isIdentifier(e.propertyName) ? e.propertyName.text : ts.isIdentifier(e.name) ? e.name.text : STAR));
     useSpec(state, file, resolve, (arg0 as ts.StringLiteralLike).text, names);
-  } else if (ts.isPropertyAccessExpression(parent) && parent.expression === node) {
+  } else if (ts.isPropertyAccessExpression(parent) && parent.expression === node
+    && node.expression.kind !== ts.SyntaxKind.ImportKeyword) {
     useSpec(state, file, resolve, (arg0 as ts.StringLiteralLike).text, [parent.name.text]);
   } else {
     useSpec(state, file, resolve, (arg0 as ts.StringLiteralLike).text, STAR);
@@ -249,6 +263,7 @@ export function walkDynamic(fa: FileAnalysis): void {
   const { state, nsLocals, nsMembers } = fa;
   for (const name of nsLocals.keys()) nsMembers.set(name, { members: new Set(), star: false });
   visitNode(fa, fa.sf);
+  for (const spec of jsdocImportSpecs(fa.sf)) useSpec(state, fa.file, (s, f) => state.resolveFile(s, f), spec, STAR);
   // Files passed by explicit relative path literal to a NON-module-loading call have unseen consumers; keep ALL exports. `import(...)`/bare `require(...)` excluded (`handleCallExpression` tracks them). See `path-literals.ts`.
   for (const target of collectNonModuleLoadingPathTargets(state.ctx)) consume(state, target, STAR);
 }
@@ -317,9 +332,17 @@ function handleExportStatement(fa: FileAnalysis, stmt: ts.Statement, record: (na
 export function recordExports(fa: FileAnalysis): void {
   const { state, file, sf } = fa;
   const isAppRouterFile = /(^|\/)(page|layout|route|loading|error|not-found|template|default|middleware|instrumentation)\.[cm]?[jt]sx?$/.test(file.relPath);
+  const isNextConvention = nextConventionFiles(state.ctx).has(file.relPath);
   const seen = new Set<string>();
   const record = (nameNode: ts.Node, exported: string, local: string, isTypeOnly: boolean, isListed: boolean, isDefault = false): void => {
     if (isAppRouterFile && FRAMEWORK_EXPORTS.has(exported)) return;
+    if (isNextConvention) {
+      const basename = file.relPath.split('/').pop() ?? '';
+      if (/^proxy\./.test(basename) && (exported === 'proxy' || exported === 'config')) return;
+      if (/^middleware\./.test(basename) && (exported === 'middleware' || exported === 'config')) return;
+      if (/^instrumentation\./.test(basename) && (exported === 'register' || exported === 'onRequestError')) return;
+      if (/^instrumentation-client\./.test(basename) && exported === 'onRouterTransitionStart') return;
+    }
     const key = `${exported}::${isTypeOnly ? 'T' : 'V'}`;
     if (seen.has(key)) return;
     seen.add(key);

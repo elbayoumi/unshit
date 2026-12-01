@@ -1,3 +1,4 @@
+import { builtinModules } from 'node:module';
 import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { relative } from 'node:path';
@@ -5,7 +6,10 @@ import { promisify } from 'node:util';
 import ts from 'typescript';
 import type { DetectorContext, FileEntry, Finding } from '../../contracts.js';
 import { entryPointFileSet } from '../../detectors/dead-exports.js';
-import { buildImportGraph, createTsSpecResolver } from '../import-graph.js';
+import { buildImportGraph, createTsSpecResolver, jsdocImportSpecs, referencePathSpec } from '../import-graph.js';
+import { LINKED_REASON, symlinkedFiles } from './export-guards.js';
+import { COMPONENT_EXTS, MDX_EXTS, TS_SUFFIXES } from '../import-graph/constants.js';
+import { extractScriptBlocks } from '../import-graph/ts.js';
 import type { ScanResult } from '../scanner.js';
 
 const execFileAsync = promisify(execFile);
@@ -36,7 +40,7 @@ interface UnusedFilePlan {
 }
 
 /** Paths a fixer must never delete, even if a stale finding says otherwise. */
-const PROTECTED_PATH_RE = /(?:^|\/)(?:__tests__|__mocks__|tests?|e2e|cypress|playwright|bin|scripts)\/|\.(?:test|spec|d)\.[cm]?[jt]sx?$|(?:^|\/)[\w.-]+\.(?:config|rc)\.[cm]?[jt]sx?$|^docs\/|^benchmarks?\/|^examples?\/|^fixtures?\/|^__fixtures__\//i;
+const PROTECTED_PATH_RE = /(?:^|\/)(?:__tests__|__mocks__|tests?|e2e|cypress|playwright|bin|scripts)\/|\.(?:test|spec|d)\.[cm]?[jt]sx?$|(?:^|\/)[\w.-]+\.(?:config|rc)\.[cm]?[jt]sx?$|(?:^|\/)vitest\.workspace\.[cm]?[jt]s$|^docs\/|^benchmarks?\/|^examples?\/|^fixtures?\/|^__fixtures__\//i;
 
 function posixDirname(relPath: string): string {
   const idx = relPath.lastIndexOf('/');
@@ -55,12 +59,42 @@ function posixJoin(dir: string, spec: string): string {
 }
 
 /** Targets of static imports, re-exports, require, side-effect imports and dynamic import(). */
+/**
+ * Every file an extensionless specifier that resolved to `target` could also
+ * mean (`x.js`, `x.tsx`, `x/index.*`). Bundlers order extensions differently,
+ * so none of them is known to be the unused one.
+ */
+function sameSpecifierFiles(spec: string, target: string, fileSet: ReadonlySet<string>): string[] {
+  let stem = target.replace(/\.[^./]+$/, '');
+  const explicit = TS_SUFFIXES.find((suffix) => suffix.startsWith('.') && spec.endsWith(suffix));
+  // `./x.js` resolves to `x.ts`, but Node and some bundlers load the `x.js` it names.
+  if (explicit) return fileSet.has(stem + explicit) ? [stem + explicit] : [];
+  if (stem.endsWith('/index') && !/(^|\/)index$/.test(spec)) stem = stem.slice(0, -'/index'.length);
+  return TS_SUFFIXES.map((suffix) => stem + suffix).filter((path) => fileSet.has(path));
+}
+
+const EXPORTS_RE = /^\s*export\b|\bmodule\.exports\b|\bexports(?:\.\w+|\[[^\]]*\])\s*=/m;
+const SPECIFIER_RE = /(?:\bfrom\s*|\brequire\s*\(\s*|\bimport\s*\(?\s*)['"]([^'"]+)['"]/g;
+const BUILTINS: ReadonlySet<string> = new Set(builtinModules);
+
+/**
+ * A file that exports nothing and has a shebang, reads its arguments or uses a
+ * Node built-in is something a person can run by path (`node tools/reset.js`),
+ * which leaves no trace in the project.
+ */
+function looksRunDirectly(content: string): boolean {
+  if (EXPORTS_RE.test(content)) return false;
+  if (content.startsWith('#!') || /\bprocess\.argv\b/.test(content)) return true;
+  return [...content.matchAll(SPECIFIER_RE)].some((m) => m[1]!.startsWith('node:') || BUILTINS.has(m[1]!));
+}
+
 function referencedFiles(scan: ScanResult): Set<string> {
   const ctx: DetectorContext = {
     rootDir: scan.rootDir,
     config: scan.config,
     files: scan.files,
     manifests: scan.manifests,
+    usageSources: scan.usageSources,
   };
   const refs = new Set<string>();
   const graph = buildImportGraph(ctx);
@@ -71,10 +105,26 @@ function referencedFiles(scan: ScanResult): Set<string> {
   const resolve = createTsSpecResolver(ctx);
   const consider = (spec: string, from: FileEntry): void => {
     const res = resolve(spec, from);
-    if (res.internal && res.target) refs.add(res.target);
+    if (!res.internal || !res.target) return;
+    refs.add(res.target);
+    for (const other of sameSpecifierFiles(spec, res.target, fileSet)) refs.add(other);
   };
+  const fileSet = new Set(scan.files.map((f) => f.relPath));
   const visit = (file: FileEntry, node: ts.Node): void => {
-    if (ts.isCallExpression(node)) {
+    if (ts.isSourceFile(node)) {
+      for (const ref of node.referencedFiles) consider(referencePathSpec(ref.fileName), file);
+      for (const spec of jsdocImportSpecs(node)) consider(spec, file);
+    }
+    if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)
+      && ts.isStringLiteral(node.argument.literal)) {
+      consider(node.argument.literal.text, file);
+    } else if (ts.isExternalModuleReference(node) && ts.isStringLiteral(node.expression)) {
+      consider(node.expression.text, file);
+    } else if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node))
+      && node.moduleSpecifier
+      && ts.isStringLiteral(node.moduleSpecifier)) {
+      consider(node.moduleSpecifier.text, file);
+    } else if (ts.isCallExpression(node)) {
       const arg = node.arguments[0];
       const isImport = node.expression.kind === ts.SyntaxKind.ImportKeyword;
       const isRequire = ts.isIdentifier(node.expression) && node.expression.text === 'require';
@@ -82,18 +132,18 @@ function referencedFiles(scan: ScanResult): Set<string> {
     }
     ts.forEachChild(node, (child) => visit(file, child));
   };
-  const fileSet = new Set(scan.files.map((f) => f.relPath));
-  const suffixes = ['', '.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '/index.ts', '/index.tsx', '/index.mts', '/index.cts', '/index.js', '/index.jsx', '/index.mjs', '/index.cjs'];
   const fallback = (spec: string, from: FileEntry): void => {
     if (!spec.startsWith('.')) return;
     const base = posixJoin(posixDirname(from.relPath), spec);
-    for (const suffix of suffixes) {
+    for (const suffix of TS_SUFFIXES) {
       if (fileSet.has(base + suffix)) refs.add(base + suffix);
     }
   };
-  for (const file of scan.files) {
+  for (const file of [...scan.files, ...(scan.usageSources ?? [])]) {
     if (file.sourceFile) {
       visit(file, file.sourceFile);
+    } else if (COMPONENT_EXTS.has(file.ext) || MDX_EXTS.has(file.ext)) {
+      for (const block of extractScriptBlocks(file)) visit(file, block.sourceFile);
     } else {
       for (const m of file.content.matchAll(/\b(?:import|require|from)\s*\(?\s*["']([^"']+)["']/g)) {
         fallback(m[1] ?? '', file);
@@ -149,6 +199,7 @@ function liveFileReason(
 ): string | null {
   if (entries.has(file.relPath)) return 'entry point, config, script or test file';
   if (PROTECTED_PATH_RE.test(file.relPath)) return 'protected path (config, test, docs or script directory)';
+  if (looksRunDirectly(file.content)) return 'looks like a script that is run directly (exports nothing)';
   if (refs.has(file.relPath)) return 'still referenced by a scanned file (import, require, re-export or dynamic import)';
   if (dirtyFiles.has(file.relPath)) return 'git working tree is dirty for this file';
   return null;
@@ -176,9 +227,11 @@ export function planUnusedFileDeletions(
     config: scan.config,
     files: scan.files,
     manifests: scan.manifests,
+    usageSources: scan.usageSources,
   };
   const entries = entryPointFileSet(ctx, scan.files);
   const refs = referencedFiles(scan);
+  const linked = symlinkedFiles(scan);
   const fileMap = new Map(scan.files.map((f) => [f.relPath, f]));
   const seen = new Set<string>();
 
@@ -193,7 +246,7 @@ export function planUnusedFileDeletions(
       skip(finding, 'file is no longer part of the scanned file set');
       continue;
     }
-    const reason = liveFileReason(file, entries, refs, dirtyFiles);
+    const reason = linked.has(file.relPath) ? LINKED_REASON : liveFileReason(file, entries, refs, dirtyFiles);
     if (reason) {
       skip(finding, reason);
       continue;

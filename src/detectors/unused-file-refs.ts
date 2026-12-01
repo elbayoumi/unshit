@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { DetectorContext } from '../contracts.js';
 import { basenameOf, directoryOf } from '../core/project-paths.js';
 import { safeReadText } from './deps-shared.js';
-import { safeReaddir } from './dead-exports/utils.js';
+import { isToolLoadedFile, nextConventionFiles, safeReaddir } from './dead-exports/utils.js';
 import { resolveExactRef } from './path-literals.js';
 
 // Extra reference channels used ONLY by `ts/unused-file`. Each one models a way a project loads a
@@ -298,7 +298,6 @@ function dependencyNames(rootDir: string, pkgDir: string): Set<string> {
 
 /** `<tool>.config.<ext>` at a package root: tools find these by name, never by import. */
 const TOOL_CONFIG_RE = /^[\w.-]+\.config\.[cm]?[jt]sx?$/;
-const NEXT_INSTRUMENTATION_RE = /^instrumentation(?:-client)?\.[cm]?[jt]sx?$/;
 
 function conventionEntries(ctx: DetectorContext, roots: Set<string>): Set<string> {
   const out = new Set<string>();
@@ -318,15 +317,14 @@ function conventionEntries(ctx: DetectorContext, roots: Set<string>): Set<string
     const pkg = nearestRoot(dir, roots);
     const inPkg = pkg ? file.relPath.slice(pkg.length + 1) : file.relPath;
     if (roots.has(dir) && TOOL_CONFIG_RE.test(base)) out.add(file.relPath);
+    if (isToolLoadedFile(file.relPath)) out.add(file.relPath);
     // Static assets: a framework serves `public/` as-is; files there load by URL, not import.
     if (/^(?:[^/]+\/)?public\//.test(inPkg) && roots.has(pkg)) out.add(file.relPath);
-    // Next.js instrumentation hooks at the app root or in `src/`.
-    if (NEXT_INSTRUMENTATION_RE.test(base) && (dir === pkg || dir === (pkg ? `${pkg}/src` : 'src')) && depsOf(pkg).has('next')) {
-      out.add(file.relPath);
-    }
     // Docusaurus swizzled theme components in `src/theme/**` replace theme modules by path.
     if (inPkg.startsWith('src/theme/') && depsOf(pkg).has('@docusaurus/core')) out.add(file.relPath);
   }
+  // Next.js loads middleware, proxy and the instrumentation hooks by name.
+  for (const rel of nextConventionFiles(ctx)) out.add(rel);
   return out;
 }
 

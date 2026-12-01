@@ -19,7 +19,6 @@ export const CONFIG_FILE_RE = /(^|\/)(vite|vitest|jest|webpack|rollup|next|nuxt|
 export const CONFIG_SETUP_RE = /\b(setupFiles|globalSetup|globalSetupFile|input)\s*:\s*(?:\[([^\]]*)\]|"([^"]+)"|'([^']+)')/g;
 export const CONFIG_SETUP_QUOTED_RE = /["']([^"']+)["']/g;
 export const ASSET_SPEC_RE = /\.(json|css|scss|sass|less|svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf|mp[34]|webm|wasm|md|txt|html|ya?ml|csv)(\?.*)?$/i;
-export const IDENT_RE = /\b[A-Za-z_$][\w$]*\b/g;
 export const STAR = '*';
 
 export function posixDirname(relPath: string): string {
@@ -128,7 +127,7 @@ function hasFileUnder(files: Set<string>, prefix: string): boolean {
 }
 
 /** Maps one wildcard export target (`./dist/types/x/*.d.ts`) to the source files it publishes. */
-function wildcardTargetFiles(files: Set<string>, dir: string, target: string): string[] {
+export function wildcardTargetFiles(files: Set<string>, dir: string, target: string): string[] {
   const clean = target.replace(/^\.\//, '');
   const star = clean.indexOf('*');
   if (star === -1 || clean.indexOf('*', star + 1) !== -1) return [];
@@ -292,6 +291,37 @@ export function isFrameworkEntryPath(relPath: string): boolean {
   return /(^|\/)(pages|app|layouts|middleware|plugins|server)\//.test(relPath)
     || /(^|\/)src\/routes\/(?:[^/]+\/)*\+[^/]*$/.test(relPath)
     || /(^|\/)middleware\.(ts|js|tsx|jsx|mts|cts)$/i.test(relPath);
+}
+
+const NEXT_CONVENTION_RE = /^(?:src\/)?(?:middleware|proxy|instrumentation|instrumentation-client)\.[cm]?[jt]sx?$/;
+
+/**
+ * Files Next.js loads by name from an app's root or its `src` directory. An app
+ * is any folder with a next.config file or a package.json that depends on next.
+ */
+export function nextConventionFiles(ctx: DetectorContext): Set<string> {
+  const roots = new Set<string>();
+  for (const rel of new Set(['package.json', ...(ctx.manifests ?? [])])) {
+    if (!rel.endsWith('package.json')) continue;
+    const pkg = readManifest(ctx.rootDir, rel);
+    const deps = Object.assign({}, ...['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']
+      .map((section) => pkg?.[section])) as object;
+    if (Object.hasOwn(deps, 'next')) roots.add(posixDirname(rel));
+  }
+  for (const file of ctx.files) {
+    if (/(^|\/)next\.config\.[cm]?[jt]s$/.test(file.relPath)) roots.add(posixDirname(file.relPath));
+  }
+  const prefixes = [...roots].map((dir) => (dir === '' || dir === '.' ? '' : `${dir}/`));
+  return new Set(ctx.files.map((f) => f.relPath).filter((rel) =>
+    prefixes.some((prefix) => rel.startsWith(prefix) && NEXT_CONVENTION_RE.test(rel.slice(prefix.length)))));
+}
+
+const TOOL_LOADED_RE =
+  /(^|\/)(gatsby-(?:config|node|browser|ssr)|ember-cli-build|testem|(?:karma|protractor|nightwatch|wdio)(?:\.[\w-]+)?\.conf)\.[cm]?[jt]sx?$/;
+
+/** Files a tool finds by their name and loads without any import. */
+export function isToolLoadedFile(relPath: string): boolean {
+  return TOOL_LOADED_RE.test(relPath);
 }
 
 export function isTestConventionEntry(relPath: string): boolean {

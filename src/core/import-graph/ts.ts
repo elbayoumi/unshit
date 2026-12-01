@@ -1,9 +1,11 @@
+import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 import type { DetectorContext, FileEntry } from '../../contracts.js';
 import type { TsConfigInfo, ResolvedImport } from './types.js';
-import { TS_EXTS, COMPONENT_EXTS, TS_SUFFIXES, VITE_SOURCE_ROOTS } from './constants.js';
+import { TS_EXTS, COMPONENT_EXTS, MDX_EXTS, TS_SUFFIXES, VITE_SOURCE_ROOTS } from './constants.js';
 import { normalizeRel, toRel, findNearestConfigFile, resolveFromBase } from './util.js';
+import { extractMdxScript, scriptSrcReferences } from '../../walker.js';
 
 const COMPILER_OPTIONS: ts.CompilerOptions = {
   moduleResolution: ts.ModuleResolutionKind.NodeNext,
@@ -100,6 +102,22 @@ export function loadPackageNames(ctx: DetectorContext, rootDir: string): string[
   return [...names];
 }
 
+const realRoots = new Map<string, string>();
+
+/** The root with its own links followed: TypeScript reports linked packages that way. */
+function realRoot(rootDir: string): string {
+  let real = realRoots.get(rootDir);
+  if (real === undefined) {
+    try {
+      real = realpathSync(rootDir);
+    } catch {
+      real = rootDir;
+    }
+    realRoots.set(rootDir, real);
+  }
+  return real;
+}
+
 export function tryResolveTs(
   spec: string,
   containingAbs: string,
@@ -127,8 +145,11 @@ export function tryResolveTs(
     const resolvedAbs = path.resolve(resolvedFileName);
     const direct = absToRel.get(resolvedAbs);
     if (direct) return direct;
-    const rel = toRel(rootDir, resolvedAbs);
-    return rel && fileSet.has(rel) ? rel : null;
+    for (const root of [rootDir, realRoot(rootDir)]) {
+      const rel = toRel(root, resolvedAbs);
+      if (rel && fileSet.has(rel)) return rel;
+    }
+    return null;
   } catch {
     return null;
   }
@@ -138,9 +159,17 @@ export function resolveRelativeTs(spec: string, fromRel: string, fileSet: Set<st
   return resolveFromBase(path.posix.dirname(fromRel), spec, fileSet, TS_SUFFIXES);
 }
 
-export function resolveAliasFallback(spec: string, fileSet: Set<string>): string | null {
+export function resolveAliasFallback(
+  spec: string,
+  fileSet: Set<string>,
+  docusaurusSiteDir: string | null = null,
+): string | null {
   if (spec.startsWith('/')) {
     return resolveFromBase('', spec.slice(1), fileSet, TS_SUFFIXES);
+  }
+  if (spec.startsWith('@site/')) {
+    if (docusaurusSiteDir === null) return null;
+    return resolveFromBase(docusaurusSiteDir, spec.slice('@site/'.length), fileSet, TS_SUFFIXES);
   }
   if (!spec.startsWith('@/')) return null;
   const target = spec.slice(2);
@@ -157,9 +186,11 @@ export function isInternalTsSpec(
   rootDir: string,
   packageNames: string[],
   fileSet: Set<string>,
+  docusaurusSiteDir: string | null = null,
 ): boolean {
   if (!spec) return false;
   if (spec.startsWith('.') || spec.startsWith('/') || spec.startsWith('@/')) return true;
+  if (spec.startsWith('@site/') && docusaurusSiteDir !== null) return true;
   if (/^[a-z][a-z\d+.-]*:/i.test(spec)) return false; // node:, https:, file:, ...
   if (info.pathPatterns.some((pattern) => matchesPathPattern(pattern, spec))) return true;
   if (packageNames.some((name) => spec === name || spec.startsWith(`${name}/`))) return true;
@@ -181,17 +212,57 @@ function getScriptKindFromLang(lang: string | undefined): ts.ScriptKind {
   return ts.ScriptKind.TS;
 }
 
-/** Extracts every `<script ...>...</script>` body with its original starting line. */
+/** Extracts every `<script ...>...</script>` body (and Astro frontmatter / MDX imports) with its starting line. */
 export function extractScriptBlocks(file: FileEntry): Array<{ sourceFile: ts.SourceFile; lineOffset: number }> {
+  if (MDX_EXTS.has(file.ext)) {
+    const { text } = extractMdxScript(file.content);
+    if (!text.trim()) return [];
+    const sourceFile = ts.createSourceFile(
+      file.relPath,
+      text,
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.TSX,
+    );
+    return [{ sourceFile, lineOffset: 0 }];
+  }
   const blocks: Array<{ sourceFile: ts.SourceFile; lineOffset: number }> = [];
+  if (file.ext === '.astro') {
+    const fm = /^\uFEFF?\s*---\r?\n([\s\S]*?)\r?\n---/.exec(file.content);
+    const body = fm?.[1] ?? '';
+    if (fm && body.trim()) {
+      const bodyStart = fm.index + fm[0].indexOf('\n') + 1;
+      const lineOffset = file.content.slice(0, bodyStart).split('\n').length - 1;
+      const sourceFile = ts.createSourceFile(
+        `${file.relPath}#frontmatter`,
+        body,
+        ts.ScriptTarget.Latest,
+        true,
+        ts.ScriptKind.TS,
+      );
+      blocks.push({ sourceFile, lineOffset });
+    }
+  }
+  for (const reference of scriptSrcReferences(file.content)) {
+    const sourceFile = ts.createSourceFile(
+      `${file.relPath}#script-src-${blocks.length}`,
+      reference.statements,
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.TS,
+    );
+    blocks.push({ sourceFile, lineOffset: file.content.slice(0, reference.index).split('\n').length - 1 });
+  }
   const scriptRe = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
   for (const match of file.content.matchAll(scriptRe)) {
+    const attrs = match[1] ?? '';
+    if (/\bsrc\s*=/.test(attrs) || /\btype\s*=\s*["'](?!module|text\/javascript|text\/typescript)/i.test(attrs)) continue;
     const openTagEnd = match[0].indexOf('>');
     if (openTagEnd < 0) continue;
     const bodyStart = (match.index ?? 0) + openTagEnd + 1;
     const body = match[2] ?? '';
     if (!body.trim()) continue;
-    const langMatch = /\blang\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(match[1] ?? '');
+    const langMatch = /\blang\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrs);
     const lang = langMatch?.[1] ?? langMatch?.[2] ?? langMatch?.[3];
     const lineOffset = file.content.slice(0, bodyStart).split('\n').length - 1;
     const sourceFile = ts.createSourceFile(
@@ -219,6 +290,8 @@ function isValueImport(stmt: ts.ImportDeclaration): boolean {
 function staticModuleSpecifier(stmt: ts.Statement): ts.Expression | undefined {
   if (ts.isImportDeclaration(stmt)) return isValueImport(stmt) ? stmt.moduleSpecifier : undefined;
   if (ts.isExportDeclaration(stmt) && !stmt.isTypeOnly) return stmt.moduleSpecifier;
+  if (ts.isImportEqualsDeclaration(stmt) && !stmt.isTypeOnly
+    && ts.isExternalModuleReference(stmt.moduleReference)) return stmt.moduleReference.expression;
   return undefined;
 }
 

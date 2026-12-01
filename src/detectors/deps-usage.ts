@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 
 /*
@@ -78,18 +78,126 @@ export interface ImpliedContext {
   commands: readonly string[];
   /** Config file contents of that package. */
   configTexts: readonly string[];
+  /** The parsed package.json. */
+  manifest: Json;
+  /** Absolute directory of that package, then of the workspaces it speaks for (the root speaks for all). */
+  dirs: readonly string[];
+}
+
+function listDir(dir: string): string[] {
+  try {
+    return readdirSync(dir);
+  } catch {
+    return [];
+  }
+}
+
+const hasFile = (ctx: ImpliedContext, re: RegExp): boolean => ctx.dirs.some((dir) => listDir(dir).some((f) => re.test(f)));
+
+const NEXT_ROOT_FILE_RE = /^(next\.config|middleware|proxy|instrumentation|instrumentation-client)\.[cm]?[jt]sx?$/;
+const NEXT_APP_ROUTE_RE = /^(page|layout|route|_app|_document)\.[cm]?[jt]sx?$/;
+const NEXT_PAGES_ROUTE_RE = /\.[cm]?[jt]sx?$/;
+const NESTED_DEPTH = 8;
+const NESTED_SKIP = new Set(['node_modules', 'dist', 'build', 'coverage']);
+
+/** True when `dir` or a folder below it holds a file whose name matches `re`. */
+function hasNested(dir: string, re: RegExp, depth = NESTED_DEPTH): boolean {
+  let entries;
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return false;
+  }
+  return entries.some((e) => (e.isDirectory()
+    ? depth > 0 && !e.name.startsWith('.') && !NESTED_SKIP.has(e.name) && hasNested(join(dir, e.name), re, depth - 1)
+    : re.test(e.name)));
+}
+
+/** A file Next.js loads by name: at the app root or in `src/`, or a route in `app/` or `pages/`. */
+function looksLikeNextApp(ctx: ImpliedContext): boolean {
+  const has = (dir: string, re: RegExp): boolean => listDir(dir).some((f) => re.test(f));
+  return ctx.dirs.some((dir) => [dir, join(dir, 'src')].some((base) =>
+    has(base, NEXT_ROOT_FILE_RE)
+    || hasNested(join(base, 'app'), NEXT_APP_ROUTE_RE)
+    || hasNested(join(base, 'pages'), NEXT_PAGES_ROUTE_RE)));
+}
+
+/** The generators whose output imports `@prisma/client`. Spaces only: `\s*` backtracks across blank lines. */
+const PRISMA_JS_GENERATOR_RE = /^[ \t]*provider[ \t]*=[ \t]*"prisma-client(?:-js)?"/m;
+
+function isJsPrismaSchema(path: string): boolean {
+  try {
+    return PRISMA_JS_GENERATOR_RE.test(readFileSync(path, 'utf8'));
+  } catch {
+    return false;
+  }
+}
+
+/** A schema anywhere below the package, or at the path its `prisma.schema` field names. */
+function generatesPrismaClient(ctx: ImpliedContext): boolean {
+  const configured = asObject(ctx.manifest.prisma)?.schema;
+  return ctx.dirs.some((dir) => {
+    if (typeof configured === 'string') {
+      const target = join(dir, configured);
+      if (isJsPrismaSchema(target)) return true;
+      if (listDir(target).some((f) => f.endsWith('.prisma') && isJsPrismaSchema(join(target, f)))) return true;
+    }
+    return hasJsPrismaSchemaBelow(dir, 4);
+  });
+}
+
+function hasJsPrismaSchemaBelow(dir: string, depth: number): boolean {
+  let entries;
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return false;
+  }
+  return entries.some((e) => (e.isDirectory()
+    ? depth > 0 && !e.name.startsWith('.') && !NESTED_SKIP.has(e.name) && hasJsPrismaSchemaBelow(join(dir, e.name), depth - 1)
+    : e.name.endsWith('.prisma') && isJsPrismaSchema(join(dir, e.name))));
+}
+
+/** `--coverage` in a command or workflow, or a `coverage` block in a config file. */
+function usesCoverage(ctx: ImpliedContext): boolean {
+  const flag = /(^|\s)--coverage(\s|=|\.|$)/m;
+  return ctx.commands.some((c) => flag.test(c))
+    || ctx.configTexts.some((t) => flag.test(t) || /\bcoverage["']?\s*:\s*\{/.test(t));
+}
+
+/** Docusaurus resolves `'classic'` in its config to `@docusaurus/preset-classic`, and likewise themes and plugins. */
+function usesDocusaurusShorthand(name: string, ctx: ImpliedContext): boolean {
+  const short = /^@docusaurus\/(?:preset|theme|plugin)-([\w-]+)$/.exec(name)?.[1];
+  if (!short || !ctx.declared.has('@docusaurus/core')) return false;
+  const re = new RegExp(`['"\`]${short}['"\`]`);
+  return ctx.configTexts.some((t) => re.test(t));
 }
 
 /** True when a tool the package declares or runs needs `name` without naming it. */
 export function isImplicitlyRequired(name: string, ctx: ImpliedContext): boolean {
   const runsVitest = ctx.declared.has('vitest') || ctx.commands.some((c) => /(^|[\s;&|])vitest(\s|$)/.test(c));
   if (runsVitest && name === '@vitest/ui') return ctx.commands.some((c) => /(^|\s)--ui(\s|=|$)/.test(c));
-  if (runsVitest && name === '@vitest/coverage-v8') return ctx.commands.some((c) => /(^|\s)--coverage(\s|=|\.|$)/.test(c));
+  if (runsVitest && (name === '@vitest/coverage-v8' || name === '@vitest/coverage-istanbul')) return usesCoverage(ctx);
+  if (usesDocusaurusShorthand(name, ctx)) return true;
   if (name === 'tslib') {
     return ctx.declared.has('@rollup/plugin-typescript') || ctx.configTexts.some((t) => /"importHelpers"\s*:\s*true/.test(t));
   }
   // The Docusaurus template dependencies: MDX rendering and the types of its virtual modules.
   if (name === '@mdx-js/react' || name === '@docusaurus/module-type-aliases') return ctx.declared.has('@docusaurus/core');
+  if (name === '@prisma/client') return generatesPrismaClient(ctx);
+  // size-limit loads every plugin the package.json lists; its config never names them.
+  if (name.startsWith('@size-limit/')) {
+    return ctx.manifest['size-limit'] !== undefined || hasFile(ctx, /^\.size-limit(\.|$)/);
+  }
+  // A tool with a config file of its own is set up here, even if nothing runs it yet.
+  if (name === 'lint-staged') return hasFile(ctx, /^(\.lintstagedrc(\.|$)|lint-staged\.config\.)/);
+  // A framework's config file marks an app of that framework, whatever runs it.
+  if (name === 'next') return looksLikeNextApp(ctx);
+  if (name === '@docusaurus/core') return hasFile(ctx, /^docusaurus\.config\.[cm]?[jt]s$/);
+  // These frameworks require React as a peer, even before any file names it.
+  if (name === 'react' || name === 'react-dom') return ['next', 'gatsby', '@docusaurus/core'].some((n) => ctx.declared.has(n));
+  // The preview UI that `email dev` loads from the project.
+  if (name === '@react-email/ui') return ctx.declared.has('react-email');
   return false;
 }
 
@@ -116,7 +224,9 @@ export function eslintShorthandUsed(name: string, eslintTexts: readonly string[]
 
 /** Drops whole-line and block comments, so a name mentioned only in prose is not a use. */
 export function withoutCommentLines(fileName: string, text: string): string {
-  if (/\.(ya?ml|sh)$/i.test(fileName)) return text.replace(/^\s*#.*$/gm, '');
+  if (/\.(ya?ml|sh|toml)$/i.test(fileName) || /^Dockerfile/i.test(fileName) || /^Containerfile/i.test(fileName) || /^Procfile/i.test(fileName)) {
+    return text.replace(/^\s*#.*$/gm, '');
+  }
   if (!/\.([cm]?[jt]s|json|jsonc|json5)$|rc$/i.test(fileName)) return text;
   return text.replace(/^\s*\/\*[\s\S]*?\*\//gm, '').replace(/^\s*\/\/.*$/gm, '');
 }

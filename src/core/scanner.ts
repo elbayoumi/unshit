@@ -37,6 +37,10 @@ export interface ScanResult {
   config: UnshitConfig;
   files: FileEntry[];
   manifests?: string[];
+  /** Files no rule reports on whose imports still count as usage, e.g. .vue script blocks. */
+  usageSources?: FileEntry[];
+  /** Symlinks the walk met and did not follow. */
+  links?: string[];
   findings: Finding[];
   detectors: Detector[];
 }
@@ -143,7 +147,7 @@ export async function runScan(
   extraDetectors: Detector[] = [],
   options: ScanOptions = {},
 ): Promise<ScanResult> {
-  const { files, manifests, usageSources } = await collectWorkspace(rootDir, config);
+  const { files, manifests, usageSources, links } = await collectWorkspace(rootDir, config);
   const disabled = new Set(config.disabledRules);
   const detectors = [...BUILTIN_DETECTORS, ...extraDetectors].filter((d) => !disabled.has(d.id));
   const fileMap = new Map(files.map((f) => [f.relPath, f]));
@@ -155,5 +159,5 @@ export async function runScan(
   cache.flush();
 
   const findings = dedupeAndSort(raw, fileMap);
-  return { rootDir, config, files, manifests, findings, detectors };
+  return { rootDir, config, files, manifests, usageSources, links, findings, detectors };
 }

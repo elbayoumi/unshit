@@ -11,6 +11,8 @@ import {
   addScriptEntryTargets,
   isPluginOrIntegrationFile,
   isFrameworkEntryPath,
+  nextConventionFiles,
+  isToolLoadedFile,
   isTestConventionEntry,
   isRootEntry,
   CONFIG_FILE_RE,
@@ -190,6 +192,8 @@ export function entryPointFileSet(ctx: DetectorContext, files: FileEntry[]): Set
     ...moduleMapperEntryFiles(files),
     ...htmlScriptEntryFiles(ctx, fileSet),
     ...workflowScriptEntryFiles(ctx, fileSet),
+    ...nextConventionFiles(ctx),
+    ...files.map((f) => f.relPath).filter(isToolLoadedFile),
   ]);
   const valueOnly = new Set<string>();
   for (const file of files) {
