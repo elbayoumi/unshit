@@ -154,15 +154,17 @@ test('a dependency imported by another workspace is skipped even though its owne
     'apps/a/package.json': JSON.stringify({ name: 'a', dependencies: { 'left-pad': '1' } }, null, 2),
     'apps/a/src/a.ts': 'export const a = 1;\n',
     'apps/b/package.json': JSON.stringify({ name: 'b' }, null, 2),
-    'apps/b/src/b.ts': "import pad from 'left-pad';\nexport default pad;\n",
+    'apps/b/src/b.ts': 'export const b = 1;\n',
   }, async (dir) => {
     const scan = await runScan(dir, DEFAULT_CONFIG);
     const flagged = scan.findings.filter(
       (f) => f.ruleId === 'deps/unused-dependency' && f.file === 'apps/a/package.json',
     );
     assert.deepEqual(flagged.map((f) => f.evidence), ['left-pad']);
+    await writeFile(join(dir, 'apps/b/src/b.ts'), "import pad from 'left-pad';\nexport default pad;\n", 'utf8');
+    const rescan = await runScan(dir, DEFAULT_CONFIG);
 
-    const summary = await runFix({ ...scan, findings: flagged }, { apply: true, ai: false });
+    const summary = await runFix({ ...rescan, findings: flagged }, { apply: true, ai: false });
     assert.equal(summary.deterministicPatches.length, 0);
     assert.equal(summary.appliedCount, 0);
     assert.ok(summary.skipped.some((s) => /still imported/.test(s.reason)));

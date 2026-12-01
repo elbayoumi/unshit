@@ -23,6 +23,8 @@ interface PathLiteralRef {
   target: string | null;
   /** Call is itself module loading: `import(...)` or bare `require(...)`. */
   isModuleLoading: boolean;
+  /** Target came from `path.join(__dirname|import.meta.dirname, ...literals)`; `ts/unused-file` only, not `ts/unused-export`. */
+  viaPathJoin?: boolean;
 }
 
 function posixJoinRel(from: string, to: string): string {
@@ -83,6 +85,69 @@ function isModuleLoadingCall(node: ts.CallExpression): boolean {
     || (ts.isIdentifier(node.expression) && node.expression.text === 'require');
 }
 
+/* ------------------------------------------------------------------ *
+ * `path.join(BASE, ...literalSegments)`
+ *
+ * `path.join` (the `path.join` member call on the `path` identifier, i.e.
+ * Node's `path` module in real code) where BASE is EXACTLY the file's own
+ * directory — the `__dirname` identifier, or `import.meta.dirname` —
+ * followed by one or more string-literal segments (no `${}` substitution,
+ * no non-literal segment) names a concrete path relative to this file.
+ * Segments must be non-empty, must not be `.`/`..` or contain `..`, must
+ * not be absolute, and must not contain `\` or NUL; the joined path
+ * resolves EXACTLY against a scanned file (no substring, no basename-only
+ * matching). `__dirname + 'x'`, `path.resolve`, `path.join` on any other
+ * base (`process.cwd()`, `os.tmpdir()`, a variable, `''`, `'.'`, `'..'`,
+ * `__dirname + '/x'`, `path.dirname(__dirname)`, …) and any non-literal
+ * segment protect nothing.
+ * ------------------------------------------------------------------ */
+
+const DIRNAME_BASE_NAMES = new Set(['__dirname']);
+
+/** `__dirname` or `import.meta.dirname`. */
+function isOwnDirectoryBase(node: ts.Node): boolean {
+  if (ts.isIdentifier(node)) return DIRNAME_BASE_NAMES.has(node.text);
+  return ts.isPropertyAccessExpression(node)
+    && node.name.text === 'dirname'
+    && ts.isMetaProperty(node.expression)
+    && node.expression.keywordToken === ts.SyntaxKind.ImportKeyword
+    && node.expression.name.text === 'meta';
+}
+
+/** Exact `path.join(...)` callee on the `path` identifier. */
+function isPathJoinCall(node: ts.CallExpression): boolean {
+  const callee = node.expression;
+  return ts.isPropertyAccessExpression(callee)
+    && callee.name.text === 'join'
+    && ts.isIdentifier(callee.expression)
+    && callee.expression.text === 'path';
+}
+
+/** String-literal segments after the base; null when any segment is non-literal or unsafe. */
+function literalJoinSegments(args: readonly ts.Expression[]): string[] | null {
+  const segments: string[] = [];
+  for (const arg of args) {
+    if (!ts.isStringLiteralLike(arg)) return null; // non-literal segment
+    const seg = arg.text;
+    if (seg.length === 0 || seg.includes('\\') || seg.includes('\0') || seg.startsWith('/')) return null;
+    // no `.`/`..` normalization; exact sub-paths only
+    if (seg.split('/').some((part) => part === '..' || part === '.')) return null;
+    segments.push(seg);
+  }
+  return segments;
+}
+
+/** Resolved scanned target of `path.join(BASE, ...literals)`, or null. */
+function nodePathJoinTarget(node: ts.CallExpression, file: FileEntry, fileSet: Set<string>): string | null {
+  if (!isPathJoinCall(node)) return null;
+  const args = node.arguments;
+  if (args.length < 2) return null; // need base + at least one segment
+  if (!isOwnDirectoryBase(args[0]!)) return null;
+  const segments = literalJoinSegments(args.slice(1));
+  if (segments === null || segments.length === 0) return null;
+  return resolveExactRef(directoryOf(file.relPath), segments.join('/'), fileSet);
+}
+
 const refsCache = new WeakMap<DetectorContext, PathLiteralRef[]>();
 
 /**
@@ -117,6 +182,9 @@ function collectPathLiteralRefs(ctx: DetectorContext): PathLiteralRef[] {
         for (const arg of node.arguments) {
           if (ts.isStringLiteralLike(arg)) addLiteral(file, arg.text, isModuleLoading);
         }
+        // `path.join(__dirname|import.meta.dirname, ...literals)` naming an exact scanned file.
+        const joined = nodePathJoinTarget(node, file, fileSet);
+        if (joined) out.push({ target: joined, isModuleLoading: false, viaPathJoin: true });
       }
       ts.forEachChild(node, visit);
     };
@@ -136,6 +204,6 @@ export function collectPathLiteralRefTargets(ctx: DetectorContext): Set<string> 
 /** Export side: resolved targets from calls that are NOT `import(...)`/bare `require(...)`. */
 export function collectNonModuleLoadingPathTargets(ctx: DetectorContext): Set<string> {
   const used = new Set<string>();
-  for (const ref of collectPathLiteralRefs(ctx)) if (ref.target && !ref.isModuleLoading) used.add(ref.target);
+  for (const ref of collectPathLiteralRefs(ctx)) if (ref.target && !ref.isModuleLoading && !ref.viaPathJoin) used.add(ref.target);
   return used;
 }

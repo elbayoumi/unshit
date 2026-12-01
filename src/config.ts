@@ -110,7 +110,7 @@ export const DEFAULT_CONFIG: UnshitConfig = {
     '.next',
     'playwright-report',
     'vendor',
-    'storage',
+    '/storage',
     '__pycache__',
     'venv',
     '.venv',

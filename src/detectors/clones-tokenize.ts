@@ -57,13 +57,17 @@ function collectSkipRanges(sourceFile: ts.SourceFile): SkipRange[] {
 
 function blankRanges(text: string, ranges: SkipRange[]): string {
   if (ranges.length === 0) return text;
-  const chars = text.split('');
+  const parts: string[] = [];
+  let done = 0;
   for (const range of ranges) {
-    for (let i = range.start; i < range.end && i < chars.length; i++) {
-      if (chars[i] !== '\n' && chars[i] !== '\r') chars[i] = ' ';
-    }
+    const start = Math.max(range.start, done);
+    const end = Math.min(range.end, text.length);
+    if (end <= start) continue;
+    parts.push(text.slice(done, start), text.slice(start, end).replace(/[^\n\r]/g, ' '));
+    done = end;
   }
-  return chars.join('');
+  parts.push(text.slice(done));
+  return parts.join('');
 }
 
 function normalizeToken(kind: ts.SyntaxKind, raw: string, previous: ts.SyntaxKind | undefined): string | undefined {

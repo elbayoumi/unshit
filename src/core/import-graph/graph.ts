@@ -6,9 +6,9 @@ import {
   ImportGraph, GraphState, EdgeDetails, TsConfigInfo, TsSpecResolution, PubspecInfo,
 } from './types.js';
 import {
-  TS_EXTS, COMPONENT_EXTS, NON_GRAPHABLE_RE,
+  TS_EXTS, COMPONENT_EXTS, MDX_EXTS, NON_GRAPHABLE_RE,
 } from './constants.js';
-import { normalizeRel, toRel } from './util.js';
+import { normalizeRel, toRel, findNearestDocusaurusSiteDir } from './util.js';
 import { isDeclarationFile, runtimeSiblingsOf } from '../declaration-file.js';
 import * as TSM from './ts.js';
 import * as DartM from './dart.js';
@@ -16,7 +16,7 @@ import * as PythonM from './python.js';
 import * as RustM from './rust.js';
 
 const cache = new WeakMap<DetectorContext, ImportGraph>();
-const filesCache = new WeakMap<FileEntry[], ImportGraph>();
+const filesCache = new WeakMap<FileEntry[], { usageSources: FileEntry[] | undefined; graph: ImportGraph }>();
 
 function emitEdge(
   state: GraphState,
@@ -44,26 +44,48 @@ function addEdge(state: GraphState, from: string, spec: string, target: string, 
   if (!state.edgeDetails.has(key)) state.edgeDetails.set(key, { line, spec });
 }
 
+function emitUsageEdge(state: GraphState, from: string, target: string | null): void {
+  if (!target || !state.fileSet.has(target) || target === from) return;
+  let set = state.usageIncoming.get(target);
+  if (!set) {
+    set = new Set();
+    state.usageIncoming.set(target, set);
+  }
+  set.add(from);
+}
+
 function processTsSource(
   state: GraphState,
   fromRel: string,
   containingAbs: string,
   sf: ts.SourceFile,
   lineOffset: number,
+  isUsageOnly = false,
 ): void {
-  const { rootDir, tsconfigCache, resolutionCaches, packageNames, fileSet, absToRel } = state;
-  const info = TSM.loadTsConfigInfo(path.dirname(containingAbs), rootDir, tsconfigCache);
+  const {
+    rootDir, tsconfigCache, resolutionCaches, packageNames, fileSet, absToRel, manifestSet, docusaurusSiteCache,
+  } = state;
+  const containingDir = path.dirname(containingAbs);
+  const info = TSM.loadTsConfigInfo(containingDir, rootDir, tsconfigCache);
   const resolutionCache = TSM.getResolutionCache(info, rootDir, resolutionCaches);
+  const docusaurusSiteDir = findNearestDocusaurusSiteDir(
+    containingDir, rootDir, fileSet, manifestSet, docusaurusSiteCache,
+  );
 
   const emitSpec = (spec: string, line: number): void => {
     const clean = spec.split('?')[0] ?? spec;
     if (!clean) return;
     const isComponentSpec = COMPONENT_EXTS.has(path.posix.extname(clean).toLowerCase());
     if (NON_GRAPHABLE_RE.test(clean) && !isComponentSpec) return;
-    if (!TSM.isInternalTsSpec(clean, info, rootDir, packageNames, fileSet)) return;
+    if (!TSM.isInternalTsSpec(clean, info, rootDir, packageNames, fileSet, docusaurusSiteDir)) return;
     let target = TSM.tryResolveTs(clean, containingAbs, info, resolutionCache, absToRel, fileSet, rootDir);
     if (!target || !fileSet.has(target)) {
-      target = TSM.resolveRelativeTs(clean, fromRel, fileSet) ?? TSM.resolveAliasFallback(clean, fileSet);
+      target = TSM.resolveRelativeTs(clean, fromRel, fileSet)
+        ?? TSM.resolveAliasFallback(clean, fileSet, docusaurusSiteDir);
+    }
+    if (isUsageOnly) {
+      emitUsageEdge(state, fromRel, target);
+      return;
     }
     // A component that is not a scanned file is an asset, not a broken import.
     if (isComponentSpec && !target) return;
@@ -82,9 +104,19 @@ function collectEdges(state: GraphState): void {
     processTsSource(state, file.relPath, file.absPath, sf, 0);
   }
   for (const file of ctx.files) {
-    if (!COMPONENT_EXTS.has(file.ext)) continue;
+    if (!COMPONENT_EXTS.has(file.ext) && !MDX_EXTS.has(file.ext)) continue;
+    // Not `file.sourceFile`: a lazily parsed component drops `<script src>` references.
     for (const block of TSM.extractScriptBlocks(file)) {
       processTsSource(state, file.relPath, file.absPath, block.sourceFile, block.lineOffset);
+    }
+  }
+  for (const file of ctx.usageSources ?? []) {
+    if (file.sourceFile) {
+      processTsSource(state, file.relPath, file.absPath, file.sourceFile, 0, true);
+    } else if (COMPONENT_EXTS.has(file.ext) || MDX_EXTS.has(file.ext)) {
+      for (const block of TSM.extractScriptBlocks(file)) {
+        processTsSource(state, file.relPath, file.absPath, block.sourceFile, block.lineOffset, true);
+      }
     }
   }
   const rustRoots = RustM.rustCrateSrcRoots(ctx, fileSet);
@@ -140,6 +172,13 @@ function finalizeGraph(state: GraphState, sortedNodes: string[]): ImportGraph {
   for (const edge of edges) {
     incoming.get(edge.to)!.push(edge.from);
   }
+  for (const [target, sources] of state.usageIncoming) {
+    const list = incoming.get(target);
+    if (!list) continue;
+    for (const source of sources) {
+      if (!list.includes(source)) list.push(source);
+    }
+  }
   for (const node of sortedNodes) {
     incoming.get(node)!.sort();
   }
@@ -187,14 +226,17 @@ function computeGraph(ctx: DetectorContext): ImportGraph {
     ctx,
     rootDir: ctx.rootDir,
     fileSet,
+    manifestSet: new Set(ctx.manifests ?? []),
     absToRel: new Map(ctx.files.map((f) => [path.resolve(f.absPath), f.relPath])),
     outgoing,
+    usageIncoming: new Map<string, Set<string>>(),
     selfTargets: new Set<string>(),
     edgeDetails: new Map<string, EdgeDetails>(),
     internalSpecs: 0,
     resolved: 0,
     tsconfigCache: new Map<string, TsConfigInfo>(),
     resolutionCaches: new Map<string, ts.ModuleResolutionCache>(),
+    docusaurusSiteCache: new Map<string, string | null>(),
     pubspecCache: new Map<string, PubspecInfo | null>(),
     packageNames: TSM.loadPackageNames(ctx, ctx.rootDir),
   };
@@ -210,33 +252,46 @@ export function buildImportGraph(ctx: DetectorContext): ImportGraph {
   const cached = cache.get(ctx);
   if (cached) return cached;
   const filesCached = filesCache.get(ctx.files);
-  if (filesCached) {
-    cache.set(ctx, filesCached);
-    return filesCached;
+  if (
+    filesCached
+    && (filesCached.usageSources === ctx.usageSources
+      || (!(filesCached.usageSources?.length) && !(ctx.usageSources?.length)))
+  ) {
+    cache.set(ctx, filesCached.graph);
+    return filesCached.graph;
   }
   const graph = computeGraph(ctx);
   cache.set(ctx, graph);
-  filesCache.set(ctx.files, graph);
+  filesCache.set(ctx.files, { usageSources: ctx.usageSources, graph });
   return graph;
 }
 
 export function createTsSpecResolver(ctx: DetectorContext): (spec: string, from: FileEntry) => TsSpecResolution {
   const rootDir = ctx.rootDir;
   const fileSet = new Set(ctx.files.map((f) => f.relPath));
+  const manifestSet = new Set(ctx.manifests ?? []);
   const absToRel = new Map(ctx.files.map((f) => [path.resolve(f.absPath), f.relPath]));
   const tsconfigCache = new Map<string, TsConfigInfo>();
   const resolutionCaches = new Map<string, ts.ModuleResolutionCache>();
+  const docusaurusSiteCache = new Map<string, string | null>();
   const packageNames = TSM.loadPackageNames(ctx, rootDir);
 
   return (rawSpec, from) => {
     const clean = rawSpec.split('?')[0] ?? rawSpec;
     if (!clean) return { internal: false, target: null };
-    const info = TSM.loadTsConfigInfo(path.dirname(from.absPath), rootDir, tsconfigCache);
-    if (!TSM.isInternalTsSpec(clean, info, rootDir, packageNames, fileSet)) return { internal: false, target: null };
+    const fromDir = path.dirname(from.absPath);
+    const info = TSM.loadTsConfigInfo(fromDir, rootDir, tsconfigCache);
+    const docusaurusSiteDir = findNearestDocusaurusSiteDir(
+      fromDir, rootDir, fileSet, manifestSet, docusaurusSiteCache,
+    );
+    if (!TSM.isInternalTsSpec(clean, info, rootDir, packageNames, fileSet, docusaurusSiteDir)) {
+      return { internal: false, target: null };
+    }
     const resolutionCache = TSM.getResolutionCache(info, rootDir, resolutionCaches);
     let target = TSM.tryResolveTs(clean, from.absPath, info, resolutionCache, absToRel, fileSet, rootDir);
     if (!target || !fileSet.has(target)) {
-      target = TSM.resolveRelativeTs(clean, from.relPath, fileSet) ?? TSM.resolveAliasFallback(clean, fileSet);
+      target = TSM.resolveRelativeTs(clean, from.relPath, fileSet)
+        ?? TSM.resolveAliasFallback(clean, fileSet, docusaurusSiteDir);
     }
     return { internal: true, target: target && fileSet.has(target) ? target : null };
   };
