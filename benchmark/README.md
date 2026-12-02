@@ -50,6 +50,7 @@ afterwards, so this pass committed no stale benchmark results.
 | 6 | G4 head-to-head (5 tools) | `node benchmark/g4/run.mjs --out … --raw …` | 30.2 s | `docs/research/g4-head-to-head.md` |
 | 7 | unshit vs knip + jscpd | `node benchmark/run.mjs <corpus>… --tools … --out …` | 5.1 s (5 corpora) | this README (retired tables) |
 | 8 | Hook latency, warm git repo | `node benchmark/hook-latency/run.mjs` | 1.5 s | `docs/research/hook-latency.md` |
+| 9 | Swarm isolation, speed and merge fuzz (stub agent) | `node benchmark/r5-swarm/isolation.mjs`, `speed.mjs`, `fuzz.mjs` | ~25 min for 500 fuzz runs on 4 workers | `docs/DELIVERY_R5_REPORT_AR.md` (`benchmark/r5-swarm/`) |
 | 9 | Hook latency, cold / `--no-cache` | `node benchmark/hook-latency.mjs` | 4.7 s | `docs/research/hook-latency.md` |
 | 10 | Scan scale (200 / 1000 files) | `node benchmark/scale-bench.mjs` | 10.5 s | `docs/research/scan-scale.md` |
 | 11 | Scan wall time | `node benchmark/scan-speed.mjs . --reps 5` | 6.2 s | `docs/research/scan-speed.md` |
