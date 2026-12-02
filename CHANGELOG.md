@@ -12,6 +12,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - MCP tools reject arguments they do not know or that have the wrong type, instead of ignoring them. `base` in place of `baseRef` used to return `passed: true`.
 - `guard --lines` and `guard --fast` without `--changed` exit 2 instead of being ignored.
 
+### Changed
+- Added the Round 4 performance report (`docs/DELIVERY_R4_REPORT_AR.md`) and `benchmark/perf-round4.mjs`, which alternates a baseline and a candidate build over 100 runs per case.
+
 ## [0.10.2] - 2026-12-02
 
 ### Security
