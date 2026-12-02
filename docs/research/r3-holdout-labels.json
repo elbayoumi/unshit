@@ -1,0 +1,514 @@
+[
+ {
+  "project": "umami",
+  "rule": "deps/unused-dependency",
+  "file": "package.json",
+  "symbol": "prop-types",
+  "verdict": "true",
+  "evidence": "only the package.json declaration; no import, script or next.config use"
+ },
+ {
+  "project": "umami",
+  "rule": "deps/unused-dependency",
+  "file": "package.json",
+  "symbol": "babel-plugin-react-compiler",
+  "verdict": "true",
+  "evidence": "only the package.json declaration; no import, script or next.config use"
+ },
+ {
+  "project": "trpc",
+  "rule": "deps/unused-dependency",
+  "file": "package.json",
+  "symbol": "@actions/core",
+  "verdict": "true",
+  "evidence": "only the declaration in package.json"
+ },
+ {
+  "project": "trpc",
+  "rule": "deps/unused-dependency",
+  "file": "package.json",
+  "symbol": "@actions/github",
+  "verdict": "true",
+  "evidence": "only the declaration in package.json"
+ },
+ {
+  "project": "trpc",
+  "rule": "deps/unused-dependency",
+  "file": "package.json",
+  "symbol": "concurrently",
+  "verdict": "true",
+  "evidence": "only the declaration in package.json"
+ },
+ {
+  "project": "trpc",
+  "rule": "deps/unused-dependency",
+  "file": "package.json",
+  "symbol": "fast-glob",
+  "verdict": "true",
+  "evidence": "only the declaration in package.json"
+ },
+ {
+  "project": "trpc",
+  "rule": "deps/unused-dependency",
+  "file": "packages/tests/package.json",
+  "symbol": "@fastify/busboy",
+  "verdict": "true",
+  "evidence": "no use inside packages/tests; other users declare their own"
+ },
+ {
+  "project": "trpc",
+  "rule": "deps/unused-dependency",
+  "file": "packages/tests/package.json",
+  "symbol": "abort-controller",
+  "verdict": "true",
+  "evidence": "no use inside packages/tests; other users declare their own"
+ },
+ {
+  "project": "trpc",
+  "rule": "deps/unused-dependency",
+  "file": "packages/tests/package.json",
+  "symbol": "supertest",
+  "verdict": "true",
+  "evidence": "no use inside packages/tests; other users declare their own"
+ },
+ {
+  "project": "trpc",
+  "rule": "deps/unused-dependency",
+  "file": "packages/tests/package.json",
+  "symbol": "@js-temporal/polyfill",
+  "verdict": "true",
+  "evidence": "no use inside packages/tests; other users declare their own"
+ },
+ {
+  "project": "trpc",
+  "rule": "deps/unused-dependency",
+  "file": "packages/tests/package.json",
+  "symbol": "zod-form-data",
+  "verdict": "true",
+  "evidence": "no use inside packages/tests; other users declare their own"
+ },
+ {
+  "project": "trpc",
+  "rule": "deps/unused-dependency",
+  "file": "www/package.json",
+  "symbol": "@resvg/resvg-js",
+  "verdict": "false",
+  "evidence": "www/build/icons.ts:6 imports it; `build/` is excluded from the scan by default"
+ },
+ {
+  "project": "trpc",
+  "rule": "deps/unused-dependency",
+  "file": "packages/server/package.json",
+  "symbol": "@oxc-project/runtime",
+  "verdict": "undecidable",
+  "evidence": "devDependency of a built package; build tooling may inject runtime helpers"
+ },
+ {
+  "project": "trpc",
+  "rule": "deps/unused-dependency",
+  "file": "www/samples/v11/package.json",
+  "symbol": "@remix-run/node",
+  "verdict": "undecidable",
+  "evidence": "types-only docs sample package; its src/index.ts imports nothing, docs snippets may resolve these"
+ },
+ {
+  "project": "trpc",
+  "rule": "deps/unused-dependency",
+  "file": "www/samples/v11/package.json",
+  "symbol": "@solidjs/start",
+  "verdict": "undecidable",
+  "evidence": "types-only docs sample package; its src/index.ts imports nothing, docs snippets may resolve these"
+ },
+ {
+  "project": "trpc",
+  "rule": "deps/unused-dependency",
+  "file": "www/samples/v11/package.json",
+  "symbol": "@tanstack/react-router-ssr-query",
+  "verdict": "undecidable",
+  "evidence": "types-only docs sample package; its src/index.ts imports nothing, docs snippets may resolve these"
+ },
+ {
+  "project": "trpc",
+  "rule": "deps/unused-dependency",
+  "file": "www/samples/v11/package.json",
+  "symbol": "@unkey/ratelimit",
+  "verdict": "undecidable",
+  "evidence": "types-only docs sample package; its src/index.ts imports nothing, docs snippets may resolve these"
+ },
+ {
+  "project": "trpc",
+  "rule": "deps/unused-dependency",
+  "file": "www/samples/v11/package.json",
+  "symbol": "astro",
+  "verdict": "undecidable",
+  "evidence": "types-only docs sample package; its src/index.ts imports nothing, docs snippets may resolve these"
+ },
+ {
+  "project": "trpc",
+  "rule": "deps/unused-dependency",
+  "file": "www/samples/v11/package.json",
+  "symbol": "react-error-boundary",
+  "verdict": "undecidable",
+  "evidence": "types-only docs sample package; its src/index.ts imports nothing, docs snippets may resolve these"
+ },
+ {
+  "project": "trpc",
+  "rule": "deps/unused-dependency",
+  "file": "www/samples/v11/package.json",
+  "symbol": "react-router",
+  "verdict": "undecidable",
+  "evidence": "types-only docs sample package; its src/index.ts imports nothing, docs snippets may resolve these"
+ },
+ {
+  "project": "umami",
+  "rule": "ts/unused-file",
+  "file": "src/components/input/BounceFilter.tsx",
+  "symbol": "",
+  "verdict": "true",
+  "evidence": "no import of the file by relative or `@/` path"
+ },
+ {
+  "project": "umami",
+  "rule": "ts/unused-file",
+  "file": "src/components/input/PanelButton.tsx",
+  "symbol": "",
+  "verdict": "true",
+  "evidence": "no import of the file by relative or `@/` path"
+ },
+ {
+  "project": "umami",
+  "rule": "ts/unused-file",
+  "file": "src/components/input/RefreshButton.tsx",
+  "symbol": "",
+  "verdict": "true",
+  "evidence": "no import of the file by relative or `@/` path"
+ },
+ {
+  "project": "umami",
+  "rule": "ts/unused-file",
+  "file": "src/components/input/SegmentSaveButton.tsx",
+  "symbol": "",
+  "verdict": "true",
+  "evidence": "no import of the file by relative or `@/` path"
+ },
+ {
+  "project": "umami",
+  "rule": "ts/unused-file",
+  "file": "src/components/input/SettingsButton.tsx",
+  "symbol": "",
+  "verdict": "true",
+  "evidence": "no import of the file by relative or `@/` path"
+ },
+ {
+  "project": "umami",
+  "rule": "ts/unused-file",
+  "file": "src/components/svg/Calendar.tsx",
+  "symbol": "",
+  "verdict": "true",
+  "evidence": "no import of the file by relative or `@/` path"
+ },
+ {
+  "project": "umami",
+  "rule": "ts/unused-file",
+  "file": "src/components/svg/Clock.tsx",
+  "symbol": "",
+  "verdict": "true",
+  "evidence": "no import of the file by relative or `@/` path"
+ },
+ {
+  "project": "umami",
+  "rule": "ts/unused-file",
+  "file": "src/components/svg/Globe.tsx",
+  "symbol": "",
+  "verdict": "true",
+  "evidence": "no import of the file by relative or `@/` path"
+ },
+ {
+  "project": "umami",
+  "rule": "ts/unused-file",
+  "file": "src/components/svg/Moon.tsx",
+  "symbol": "",
+  "verdict": "true",
+  "evidence": "no import of the file by relative or `@/` path"
+ },
+ {
+  "project": "umami",
+  "rule": "ts/unused-file",
+  "file": "src/components/svg/Sun.tsx",
+  "symbol": "",
+  "verdict": "true",
+  "evidence": "no import of the file by relative or `@/` path"
+ },
+ {
+  "project": "umami",
+  "rule": "ts/unused-file",
+  "file": "src/components/svg/Link.tsx",
+  "symbol": "",
+  "verdict": "true",
+  "evidence": "no import of the file by relative or `@/` path"
+ },
+ {
+  "project": "umami",
+  "rule": "ts/unused-file",
+  "file": "src/lib/react.ts",
+  "symbol": "",
+  "verdict": "true",
+  "evidence": "no import of the file by relative or `@/` path; not in vitest setupFiles"
+ },
+ {
+  "project": "umami",
+  "rule": "ts/unused-file",
+  "file": "src/test/msw/server.ts",
+  "symbol": "",
+  "verdict": "true",
+  "evidence": "no import of the file by relative or `@/` path; not in vitest setupFiles"
+ },
+ {
+  "project": "umami",
+  "rule": "ts/unused-file",
+  "file": "src/test/test-utils.tsx",
+  "symbol": "",
+  "verdict": "true",
+  "evidence": "no import of the file by relative or `@/` path; not in vitest setupFiles"
+ },
+ {
+  "project": "trpc",
+  "rule": "ts/unused-file",
+  "file": "packages/openapi/test/routers/optionalTupleRouter.ts",
+  "symbol": "",
+  "verdict": "false",
+  "evidence": "test/scripts/codegen.ts readdirSync()s test/routers/ and generates clients from every router file"
+ },
+ {
+  "project": "trpc",
+  "rule": "ts/unused-file",
+  "file": "packages/openapi/test/routers/templateLiteralRouter.ts",
+  "symbol": "",
+  "verdict": "false",
+  "evidence": "test/scripts/codegen.ts readdirSync()s test/routers/ and generates clients from every router file"
+ },
+ {
+  "project": "trpc",
+  "rule": "ts/unused-file",
+  "file": "packages/openapi/test/routers/overlappingUnionRouter.ts",
+  "symbol": "",
+  "verdict": "false",
+  "evidence": "test/scripts/codegen.ts readdirSync()s test/routers/ and generates clients from every router file"
+ },
+ {
+  "project": "trpc",
+  "rule": "ts/unused-file",
+  "file": "packages/openapi/test/routers/optionalInputRouter.ts",
+  "symbol": "",
+  "verdict": "false",
+  "evidence": "test/scripts/codegen.ts readdirSync()s test/routers/ and generates clients from every router file"
+ },
+ {
+  "project": "trpc",
+  "rule": "ts/unused-file",
+  "file": "packages/openapi/test/routers/pathSeparatorRouter.ts",
+  "symbol": "",
+  "verdict": "false",
+  "evidence": "test/scripts/codegen.ts readdirSync()s test/routers/ and generates clients from every router file"
+ },
+ {
+  "project": "trpc",
+  "rule": "ts/unused-file",
+  "file": "packages/openapi/test/routers/undefinedPropertyRouter.ts",
+  "symbol": "",
+  "verdict": "false",
+  "evidence": "test/scripts/codegen.ts readdirSync()s test/routers/ and generates clients from every router file"
+ },
+ {
+  "project": "trpc",
+  "rule": "ts/unused-file",
+  "file": "packages/openapi/test/routers/superjsonRouter-heyapi/index.ts",
+  "symbol": "",
+  "verdict": "false",
+  "evidence": "codegen output directory; tests import its client.gen and sdk.gen"
+ },
+ {
+  "project": "trpc",
+  "rule": "ts/unused-file",
+  "file": "packages/openapi/test/routers/procedureErrorsRouter-heyapi/index.ts",
+  "symbol": "",
+  "verdict": "false",
+  "evidence": "codegen output directory; tests import its client.gen and sdk.gen"
+ },
+ {
+  "project": "trpc",
+  "rule": "ts/unused-file",
+  "file": "packages/openapi/test/routers/edgeCaseRouter-heyapi/index.ts",
+  "symbol": "",
+  "verdict": "false",
+  "evidence": "codegen output directory; tests import its client.gen and sdk.gen"
+ },
+ {
+  "project": "trpc",
+  "rule": "ts/unused-file",
+  "file": "packages/openapi/test/routers/errorFormatterRouter-heyapi/index.ts",
+  "symbol": "",
+  "verdict": "false",
+  "evidence": "codegen output directory; tests import its client.gen and sdk.gen"
+ },
+ {
+  "project": "trpc",
+  "rule": "ts/unused-file",
+  "file": "packages/openapi/test/routers/defaultErrorFormatterRouter-heyapi/index.ts",
+  "symbol": "",
+  "verdict": "false",
+  "evidence": "codegen output directory; tests import its client.gen and sdk.gen"
+ },
+ {
+  "project": "trpc",
+  "rule": "ts/unused-file",
+  "file": "packages/openapi/test/routers/nodeModulesJsDocRouter-heyapi/index.ts",
+  "symbol": "",
+  "verdict": "false",
+  "evidence": "codegen output directory; tests import its client.gen and sdk.gen"
+ },
+ {
+  "project": "trpc",
+  "rule": "ts/unused-file",
+  "file": "www/src/server.ts",
+  "symbol": "",
+  "verdict": "false",
+  "evidence": "TanStack Start server entry by convention (src/server.ts)"
+ },
+ {
+  "project": "trpc",
+  "rule": "ts/unused-file",
+  "file": "tooling/ui/src/components/accordion.tsx",
+  "symbol": "",
+  "verdict": "false",
+  "evidence": "imported as @shared/ui/components/accordion by examples/.experimental/next-app-dir (workspace package wildcard export)"
+ },
+ {
+  "project": "trpc",
+  "rule": "ts/unused-file",
+  "file": "tooling/ui/src/components/toast.tsx",
+  "symbol": "",
+  "verdict": "true",
+  "evidence": "no importer anywhere; @shared/ui is private (not published), so no public API is lost. An intentional component library: see the report"
+ },
+ {
+  "project": "trpc",
+  "rule": "ts/unused-file",
+  "file": "tooling/ui/src/components/trace.tsx",
+  "symbol": "",
+  "verdict": "true",
+  "evidence": "no importer anywhere; @shared/ui is private (not published), so no public API is lost. An intentional component library: see the report"
+ },
+ {
+  "project": "trpc",
+  "rule": "ts/unused-file",
+  "file": "tooling/ui/src/components/alert-dialog.tsx",
+  "symbol": "",
+  "verdict": "true",
+  "evidence": "no importer anywhere; @shared/ui is private (not published), so no public API is lost. An intentional component library: see the report"
+ },
+ {
+  "project": "trpc",
+  "rule": "ts/unused-file",
+  "file": "tooling/ui/src/components/code-block.tsx",
+  "symbol": "",
+  "verdict": "true",
+  "evidence": "no importer anywhere; @shared/ui is private (not published), so no public API is lost. An intentional component library: see the report"
+ },
+ {
+  "project": "trpc",
+  "rule": "ts/unused-file",
+  "file": "tooling/ui/src/components/menubar.tsx",
+  "symbol": "",
+  "verdict": "true",
+  "evidence": "no importer anywhere; @shared/ui is private (not published), so no public API is lost. An intentional component library: see the report"
+ },
+ {
+  "project": "trpc",
+  "rule": "ts/unused-file",
+  "file": "tooling/ui/src/components/navigation-menu.tsx",
+  "symbol": "",
+  "verdict": "true",
+  "evidence": "no importer anywhere; @shared/ui is private (not published), so no public API is lost. An intentional component library: see the report"
+ },
+ {
+  "project": "trpc",
+  "rule": "ts/unused-file",
+  "file": "tooling/ui/src/components/tabs.tsx",
+  "symbol": "",
+  "verdict": "true",
+  "evidence": "no importer anywhere; @shared/ui is private (not published), so no public API is lost. An intentional component library: see the report"
+ },
+ {
+  "project": "trpc",
+  "rule": "ts/unused-file",
+  "file": "tooling/ui/src/components/drawer.tsx",
+  "symbol": "",
+  "verdict": "true",
+  "evidence": "no importer anywhere; @shared/ui is private (not published), so no public API is lost. An intentional component library: see the report"
+ },
+ {
+  "project": "trpc",
+  "rule": "ts/unused-file",
+  "file": "tooling/ui/src/components/marker.tsx",
+  "symbol": "",
+  "verdict": "true",
+  "evidence": "no importer anywhere; @shared/ui is private (not published), so no public API is lost. An intentional component library: see the report"
+ },
+ {
+  "project": "trpc",
+  "rule": "ts/unused-file",
+  "file": "tooling/ui/src/components/hover-card.tsx",
+  "symbol": "",
+  "verdict": "true",
+  "evidence": "no importer anywhere; @shared/ui is private (not published), so no public API is lost. An intentional component library: see the report"
+ },
+ {
+  "project": "trpc",
+  "rule": "ts/unused-file",
+  "file": "tooling/ui/src/components/aspect-ratio.tsx",
+  "symbol": "",
+  "verdict": "true",
+  "evidence": "no importer anywhere; @shared/ui is private (not published), so no public API is lost. An intentional component library: see the report"
+ },
+ {
+  "project": "trpc",
+  "rule": "ts/unused-file",
+  "file": "tooling/ui/src/components/native-select.tsx",
+  "symbol": "",
+  "verdict": "true",
+  "evidence": "no importer anywhere; @shared/ui is private (not published), so no public API is lost. An intentional component library: see the report"
+ },
+ {
+  "project": "trpc",
+  "rule": "ts/unused-file",
+  "file": "tooling/ui/src/components/message-scroller.tsx",
+  "symbol": "",
+  "verdict": "true",
+  "evidence": "no importer anywhere; @shared/ui is private (not published), so no public API is lost. An intentional component library: see the report"
+ },
+ {
+  "project": "trpc",
+  "rule": "ts/unused-file",
+  "file": "tooling/ui/src/components/calendar.tsx",
+  "symbol": "",
+  "verdict": "true",
+  "evidence": "no importer anywhere; @shared/ui is private (not published), so no public API is lost. An intentional component library: see the report"
+ },
+ {
+  "project": "trpc",
+  "rule": "ts/unused-file",
+  "file": "tooling/ui/src/components/scroll-area.tsx",
+  "symbol": "",
+  "verdict": "true",
+  "evidence": "no importer anywhere; @shared/ui is private (not published), so no public API is lost. An intentional component library: see the report"
+ },
+ {
+  "project": "trpc",
+  "rule": "ts/unused-file",
+  "file": "tooling/ui/src/components/progress.tsx",
+  "symbol": "",
+  "verdict": "true",
+  "evidence": "no importer anywhere; @shared/ui is private (not published), so no public API is lost. An intentional component library: see the report"
+ }
+]
