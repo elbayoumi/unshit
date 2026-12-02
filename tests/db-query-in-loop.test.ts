@@ -330,3 +330,62 @@ test('db/query-in-loop: warning-only invariant', async () => {
     }
   });
 });
+
+test('db/query-in-loop: Map/Set deletes are not database writes', async () => {
+  const src = `
+const cache = new Map<string, number>();
+const seen: Set<string> = new Set();
+export function purge(keys: string[]) {
+  for (const k of keys) {
+    cache.delete(k);
+    seen.delete(k);
+  }
+}
+export class Store {
+  private items = new Map<string, { id: string }>();
+  clear(ids: string[]) {
+    for (const id of ids) this.items.delete(id);
+  }
+}
+export function nested(registry: { users: Map<string, number> }, ids: string[]) {
+  for (const id of ids) registry.users.delete(id);
+}
+`;
+  await withTempProject({ 'a.ts': src }, async (dir) => {
+    const scan = await runScan(dir, DEFAULT_CONFIG);
+    assert.deepEqual(scan.findings.filter((f) => f.ruleId === 'db/query-in-loop'), []);
+  });
+});
+
+test('db/query-in-loop: name-only client without an ORM import is reported at low confidence', async () => {
+  const src = `
+declare const db: any;
+export async function f(ids: string[]) {
+  for (const id of ids) await db.user.delete({ where: { id } });
+}
+export function g(thing: any, ids: string[]) {
+  for (const id of ids) thing.user.delete(id);
+}
+`;
+  await withTempProject({ 'a.ts': src }, async (dir) => {
+    const scan = await runScan(dir, DEFAULT_CONFIG);
+    const hits = scan.findings.filter((f) => f.ruleId === 'db/query-in-loop');
+    assert.equal(hits.length, 1);
+    assert.ok(hits[0]!.confidence < 0.7);
+  });
+});
+
+test('db/query-in-loop: a file importing an ORM keeps full confidence', async () => {
+  const src = `import { PrismaClient } from '@prisma/client';
+const prisma = new PrismaClient();
+export async function f(ids: string[]) {
+  for (const id of ids) await prisma.user.delete({ where: { id } });
+}
+`;
+  await withTempProject({ 'a.ts': src }, async (dir) => {
+    const scan = await runScan(dir, DEFAULT_CONFIG);
+    const hits = scan.findings.filter((f) => f.ruleId === 'db/query-in-loop');
+    assert.equal(hits.length, 1);
+    assert.ok(hits[0]!.confidence >= 0.9);
+  });
+});
