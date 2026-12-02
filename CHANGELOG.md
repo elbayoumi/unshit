@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-02
+
 ### Changed
 - `ts/no-explicit-any` reports `any` inside pure type positions (type aliases, interfaces, generic constraints and defaults, function and constructor types) and any `any` in type-test files (`test-d/`, `*.test-d.*`, `type-tests/`) at `info` severity with confidence 0.6, so type-heavy libraries that use `any` for variance-safe generics are no longer scored like value-level `any`.
 
@@ -247,7 +249,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 - npm package metadata.
 
-[Unreleased]: https://github.com/elbayoumi/unshit/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/elbayoumi/unshit/compare/v0.10.1...HEAD
+[0.10.1]: https://github.com/elbayoumi/unshit/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/elbayoumi/unshit/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/elbayoumi/unshit/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/elbayoumi/unshit/compare/v0.7.0...v0.8.0
