@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Changed
+- Added the Round 3 report for v0.10.2 (`docs/DELIVERY_R3_REPORT_AR.md`), its labels (`docs/research/r3-holdout-labels.json`) and the round 18 re-check script (`benchmark/r3-relabel/`). No detector changed.
+
 ## [0.10.2] - 2026-12-02
 
 ### Security
