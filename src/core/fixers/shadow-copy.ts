@@ -1,10 +1,12 @@
 import { constants, existsSync, readFileSync } from 'node:fs';
 import { cp, lstat, mkdir, mkdtemp, readdir, readlink, realpath, rm, stat, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { isPathExcluded } from '../exclude.js';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 
 /** Version-control data and regenerated caches no fix reads. */
-const NOT_COPIED = new Set(['.git', '.next', '.turbo']);
+const NOT_COPIED = new Set(['.git', '.next', '.turbo', '.ssh', '.aws', '.gnupg']);
+
 
 /** Files that hold credentials. No fix reads them, so they never leave the project. */
 const SECRET_NAME = /^(\.env(\..+)?|\.npmrc|\.netrc|id_(rsa|dsa|ecdsa|ed25519)(\.pub)?|.+\.(pem|key|p12|pfx))$/i;
@@ -121,7 +123,11 @@ async function relinkAbsolute(source: string, copy: string, base: string, shadow
  * Runs `fn` on a throwaway copy of the project. Installed dependencies are
  * linked rather than copied, and no fix writes inside them.
  */
-export async function withShadowCopy<T>(rootDir: string, fn: (shadowRoot: string) => Promise<T>): Promise<T> {
+export async function withShadowCopy<T>(
+  rootDir: string,
+  fn: (shadowRoot: string) => Promise<T>,
+  exclude: string[] = [],
+): Promise<T> {
   const root = await realpath(rootDir);
   const base = copyBase(root);
   const temp = await realpath(await mkdtemp(join(tmpdir(), 'unshit-preview-')));
@@ -143,6 +149,9 @@ export async function withShadowCopy<T>(rootDir: string, fn: (shadowRoot: string
           return false;
         }
         if (NOT_COPIED.has(name)) return false;
+        // The scan never reads excluded paths, so neither the copy nor its budget needs them.
+        const underRoot = relative(root, source);
+        if (!underRoot.startsWith('..') && isPathExcluded(underRoot, exclude)) return false;
         const stats = await lstat(source);
         if (stats.isFile()) {
           if (isSecretFile(name)) return false;

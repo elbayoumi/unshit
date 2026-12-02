@@ -52,3 +52,23 @@ test('the preview refuses a project over the size budget and cleans up', async (
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('the preview copy skips key directories and configured excludes, and does not count them', async () => {
+  const dir = await project({
+    'package.json': '{"name":"a"}',
+    'src/a.ts': 'export const a = 1;\n',
+    '.ssh/github': 'PRIVATE KEY\n',
+    'dist/big.js': 'x'.repeat(5000),
+  });
+  process.env.UNSHIT_PREVIEW_MAX_BYTES = '1000';
+  try {
+    await withShadowCopy(dir, async (root) => {
+      assert.equal(existsSync(join(root, 'src/a.ts')), true);
+      assert.equal(existsSync(join(root, '.ssh')), false);
+      assert.equal(existsSync(join(root, 'dist')), false);
+    }, ['dist']);
+  } finally {
+    delete process.env.UNSHIT_PREVIEW_MAX_BYTES;
+    await rm(dir, { recursive: true, force: true });
+  }
+});
