@@ -413,7 +413,7 @@ async function runDeterministicDryRun(
       links: scan.links?.map((link) => join(shadowRoot, relative(scan.rootDir, link))),
     };
     return applyDeterministicToFixedPoint(shadow, skipped, initialDirty, changed);
-  });
+  }, scan.config.exclude);
   return { ...outcome, appliedCount: 0, deletedCount: 0 };
 }
 

@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Security
+- The `fix` dry-run preview no longer copies credential files (`.env*` except templates, `.npmrc`, `.netrc`, SSH keys and `.ssh`/`.aws`/`.gnupg` directories, `*.pem`, `*.key`, `*.p12`, `*.pfx`) into the temporary directory. It stops with a clear error, changing nothing, when the copy would exceed 1 GB, not counting or copying paths in `exclude` (`UNSHIT_PREVIEW_MAX_BYTES` overrides the limit).
+
 ### Fixed
 - `guard --changed` scopes working-tree status to the requested directory. A modified or untracked file outside it can no longer bring a same-named file into scope.
 - `guard --changed --lines` and `pr` compare the merge base directly with the current files, so local edits that shift or undo committed lines are evaluated correctly. Staged files before the first commit are included, and failures reading the diff are reported.
