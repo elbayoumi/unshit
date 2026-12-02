@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Changed
+- `ROADMAP.md` now states the measured v0.10.2 pack size (304.5 kB, over the `< 150 KB` target), the machine-dependent result of the warm `guard --changed` latency gate, and that `config.plugins[]` validators exist behind `--allow-plugins`.
+
 ## [0.10.2] - 2026-12-02
 
 ### Security
