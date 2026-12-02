@@ -5,6 +5,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Fixed
+- `fix` says so when it stops at its pass limit while the last pass still changed files (a note: run `unshit fix --apply` again). Before, a long chain of unused files stopped silently with files left over.
+- `fix --apply` no longer edits or deletes a file a `Dockerfile` copies by exact name (`COPY docker/proxy.ts ./src`), since the build uses it elsewhere. Directories, globs and `COPY . .` do not protect anything.
+- `fix --apply` no longer edits or deletes generated files: a `generated/` or `__generated__/` folder, `*.generated.*` and `*.gen.*` names, or a header in the first lines such as `GENERATED FILE. DO NOT EDIT` or `@generated`. Each skipped fix is listed with its reason.
+
 ## [0.10.2] - 2026-12-02
 
 ### Security
