@@ -43,7 +43,7 @@ interface UnusedFilePlan {
 }
 
 /** Paths a fixer must never delete, even if a stale finding says otherwise. */
-const PROTECTED_PATH_RE = /(?:^|\/)(?:__tests__|__mocks__|tests?|e2e|cypress|playwright|bin|scripts)\/|\.(?:test|spec|d)\.[cm]?[jt]sx?$|(?:^|\/)[\w.-]+\.(?:config|rc)\.[cm]?[jt]sx?$|(?:^|\/)vitest\.workspace\.[cm]?[jt]s$|^docs\/|^benchmarks?\/|^examples?\/|^fixtures?\/|^__fixtures__\//i;
+const PROTECTED_PATH_RE = /(?:^|\/)(?:__tests__|__mocks__|tests?|e2e|cypress|playwright|bin|scripts)\/|(?:^|\/)(?:bench|benches|benchmarks?|type-tests?|test-d)\/|\.(?:test|spec|d|bench|benchmark|test-d|spec-d)\.[cm]?[jt]sx?$|(?:^|\/)[\w.-]+\.(?:config|rc)\.[cm]?[jt]sx?$|(?:^|\/)vitest\.workspace\.[cm]?[jt]s$|^docs\/|^benchmarks?\/|^examples?\/|^fixtures?\/|^__fixtures__\//i;
 
 function posixDirname(relPath: string): string {
   const idx = relPath.lastIndexOf('/');
@@ -78,6 +78,11 @@ function sameSpecifierFiles(spec: string, target: string, fileSet: ReadonlySet<s
 
 const EXPORTS_RE = /^\s*export\b|\bmodule\.exports\b|\bexports(?:\.\w+|\[[^\]]*\])\s*=/m;
 const SPECIFIER_RE = /(?:\bfrom\s*|\brequire\s*\(\s*|\bimport\s*\(?\s*)['"]([^'"]+)['"]/g;
+/**
+ * Signs a file was written to be launched by hand even when it also exports: a main-module
+ * guard, `import.meta.main`, or an explicit exit code.
+ */
+const ENTRY_GUARD_RE = /\brequire\.main\s*===\s*module\b|\bimport\.meta\.main\b|\bimport\.meta\.(?:url|filename)\s*===|\bprocess\.exit(?:Code)?\b|\bprocess\.stdin\b/;
 const BUILTINS: ReadonlySet<string> = new Set(builtinModules);
 
 /**
@@ -86,6 +91,7 @@ const BUILTINS: ReadonlySet<string> = new Set(builtinModules);
  * which leaves no trace in the project.
  */
 function looksRunDirectly(content: string): boolean {
+  if (ENTRY_GUARD_RE.test(content)) return true;
   if (EXPORTS_RE.test(content)) return false;
   if (content.startsWith('#!') || /\bprocess\.argv\b/.test(content)) return true;
   return [...content.matchAll(SPECIFIER_RE)].some((m) => m[1]!.startsWith('node:') || BUILTINS.has(m[1]!));
