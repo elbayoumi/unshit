@@ -339,9 +339,19 @@ export function isConventionalDefaultFile(relPath: string): boolean {
     || /(^|\/)[\w.-]*\.(config|rc)\.[cm]?[jt]s$/.test(relPath);
 }
 
+/**
+ * Benchmark scripts and type-level tests are run by a tool (a bench runner, tsd, expect-type,
+ * vitest typecheck), never imported: `bench/`, `benchmarks/`, `type-tests/` at any depth,
+ * `*.bench.*`, `*.benchmark.*`, `*.test-d.*` and `*.spec-d.*` files.
+ */
+const BENCH_OR_TYPE_TEST_RE = /(^|\/)(bench|benches|benchmark|benchmarks|type-tests?|types-tests?|test-d)\//i;
+const BENCH_FILE_RE = /\.(bench|benchmark|test-d|spec-d)\.[cm]?[jt]sx?$/i;
+
 export function isRootEntry(relPath: string): boolean {
   return /^(src\/)?(index|main|cli|app|server|bin)\.[cm]?[jt]sx?$/i.test(relPath)
     || /^(docs|benchmark|benchmarks|examples?|fixtures|__fixtures__)\//.test(relPath)
+    || BENCH_OR_TYPE_TEST_RE.test(relPath)
+    || BENCH_FILE_RE.test(relPath)
     || CONFIG_FILE_RE.test(relPath)
     || /\.(test|spec|test-d|d)\.[cm]?[jt]sx?$/.test(relPath)
     || /(^|\/)(bin|scripts)\//.test(relPath);
