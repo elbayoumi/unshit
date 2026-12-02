@@ -16,7 +16,7 @@
 npx unshit score .
 ```
 
-<img src="./docs/demo.gif" alt="unshit score and scan running on the hono repository" width="900">
+<img src="https://raw.githubusercontent.com/elbayoumi/unshit/main/docs/demo.gif" alt="unshit score and scan running on the hono repository" width="900">
 
 [Quick Start](#quick-start) · [CLI](#cli-reference) · [Rules](#built-in-rules) · [CI & Agents](#ci--ai-agent-integration) · [Changelog](./CHANGELOG.md)
 
