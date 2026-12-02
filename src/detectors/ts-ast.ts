@@ -59,6 +59,8 @@ function isTimerCall(expr: TS.LeftHandSideExpression): string | null {
   return null;
 }
 
+const TYPE_TEST_FILE_RE = /(^|\/)(test-d|type-tests?|types-tests?)\/|\.(test-d|spec-d)\.[cm]?tsx?$/i;
+
 function isTypeLevelAny(node: TS.Node): boolean {
   for (let cur: TS.Node | undefined = node.parent; cur; cur = cur.parent) {
     if (ts.isTypeAliasDeclaration(cur) || ts.isInterfaceDeclaration(cur) || ts.isTypeParameterDeclaration(cur)) return true;
@@ -93,7 +95,9 @@ function checkAny(file: FileEntry, sf: TS.SourceFile, node: TS.Node, out: Findin
   // type) is the standard way to write variance-safe generic utilities, e.g. `(...args: any[]) => any`
   // or `T extends any[]`. It is reported at info level so type-heavy libraries are not penalised like
   // value-level `any`, which silences the checker on real data.
-  const typeLevel = isTypeLevelAny(node);
+  // Type-test files (`test-d/`, `*.test-d.ts`, `type-tests/`) pass `any` on purpose to check how a type
+  // behaves with it, so it is never a typing shortcut there.
+  const typeLevel = TYPE_TEST_FILE_RE.test(file.relPath) || isTypeLevelAny(node);
   out.push({
     ruleId: 'ts/no-explicit-any',
     category: 'types',
