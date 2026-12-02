@@ -16,6 +16,8 @@
 npx unshit score .
 ```
 
+<img src="./docs/demo.gif" alt="unshit score and scan running on the hono repository" width="900">
+
 [Quick Start](#quick-start) · [CLI](#cli-reference) · [Rules](#built-in-rules) · [CI & Agents](#ci--ai-agent-integration) · [Changelog](./CHANGELOG.md)
 
 </div>
@@ -236,6 +238,10 @@ Expose `unshit_scan`, `unshit_score`, `unshit_guard`, `unshit_check_patch`, `uns
   }
 }
 ```
+
+Browse the server's tools and quality score on its [Glama listing](https://glama.ai/mcp/servers/elbayoumi/unshit), or test it online with [MCP Inspector](https://glama.ai/mcp/inspector).
+
+[![unshit MCP server](https://glama.ai/mcp/servers/elbayoumi/unshit/badges/score.svg)](https://glama.ai/mcp/servers/elbayoumi/unshit)
 
 ---
 
