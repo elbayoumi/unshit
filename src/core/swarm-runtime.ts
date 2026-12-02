@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { access, readdir, rm, symlink } from 'node:fs/promises';
+import { access, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { Finding } from '../contracts.js';
@@ -220,4 +220,43 @@ export async function abortSwarmFix(rootDir: string): Promise<number> {
   }
   await rm(join(rootDir, '.unshit', 'lock'), { force: true }).catch(() => {});
   return removed;
+}
+
+const LOCK_FILE = 'lock';
+
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/**
+ * Takes the single-writer lock `.unshit/lock`. A lock left by a process that no longer exists
+ * (killed mid-run) is cleared; a lock held by a live process refuses the run and says how to recover.
+ */
+export async function acquireFixLock(rootDir: string): Promise<void> {
+  const unshitDir = join(rootDir, '.unshit');
+  const lockPath = join(unshitDir, LOCK_FILE);
+  await mkdir(unshitDir, { recursive: true });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await writeFile(lockPath, `${process.pid}\n`, { flag: 'wx' });
+      return;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code !== 'EEXIST') throw err;
+      const pid = Number.parseInt(await readFile(lockPath, 'utf8').catch(() => ''), 10);
+      if (attempt === 0 && Number.isInteger(pid) && pid > 0 && !processAlive(pid)) {
+        await rm(lockPath, { force: true });
+        continue;
+      }
+      throw new Error(`Swarm fix already running: lockfile exists (${Number.isInteger(pid) ? `pid ${pid}` : 'unknown pid'}). If that run was killed, clean up with \`unshit fix --abort\`.`);
+    }
+  }
+}
+
+export async function releaseFixLock(rootDir: string): Promise<void> {
+  await rm(join(rootDir, '.unshit', LOCK_FILE), { force: true }).catch(() => {});
 }

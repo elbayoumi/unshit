@@ -1,8 +1,9 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Finding } from '../contracts.js';
 import type { ScanResult } from './scanner.js';
 import {
+  acquireFixLock,
   cleanupWorktrees,
   countLines,
   createWorktree,
@@ -10,6 +11,7 @@ import {
   git,
   runAiRunner,
   runVerify,
+  releaseFixLock,
   runWithInput,
   sha256,
   type SwarmFixSummary,
@@ -134,7 +136,8 @@ async function landPatches(
   const { stdout: headNow } = await git(['rev-parse', 'HEAD'], rootDir);
   if (headNow.trim() !== baseSha) return [];
   if (applied.length === 0) return applied;
-  const { stdout: combined } = await git(['diff'], stagingPath);
+  // `git apply --3way` stages what it applies, so the combined change is the diff against HEAD.
+  const { stdout: combined } = await git(['diff', 'HEAD'], stagingPath);
   if (combined.trim() === '') return applied;
   try {
     await runWithInput('git', ['apply', '--3way'], rootDir, combined, 120_000);
@@ -174,7 +177,6 @@ export async function runSwarmFix(scan: ScanResult, opts: SwarmOpts): Promise<Sw
 
   const unshitDir = join(rootDir, '.unshit');
   const runsDir = join(unshitDir, 'runs');
-  const lockPath = join(unshitDir, 'lock');
 
   let lockAcquired = false;
   let workerResults: SwarmWorkerResult[] = [];
@@ -195,16 +197,8 @@ export async function runSwarmFix(scan: ScanResult, opts: SwarmOpts): Promise<Sw
     await mkdir(runsDir, { recursive: true });
 
     // Acquire single-writer lock.
-    try {
-      await writeFile(lockPath, `${process.pid}\n`, { flag: 'wx' });
-      lockAcquired = true;
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException)?.code;
-      if (code === 'EEXIST') {
-        throw new Error('Swarm fix already running: lockfile exists');
-      }
-      throw err;
-    }
+    await acquireFixLock(rootDir);
+    lockAcquired = true;
 
     const { stdout: baseOut } = await git(['rev-parse', 'HEAD'], rootDir);
     baseSha = baseOut.trim();
@@ -274,9 +268,7 @@ export async function runSwarmFix(scan: ScanResult, opts: SwarmOpts): Promise<Sw
     };
   } finally {
     await cleanupWorktrees(rootDir);
-    if (lockAcquired) {
-      await rm(lockPath, { force: true }).catch(() => {});
-    }
+    if (lockAcquired) await releaseFixLock(rootDir);
   }
 }
 

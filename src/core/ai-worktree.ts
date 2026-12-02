@@ -1,12 +1,13 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Finding } from '../contracts.js';
 import type { ScanResult } from './scanner.js';
 import {
+  acquireFixLock,
   cleanupWorktrees,
   countLines,
   createWorktree,
   git,
+  releaseFixLock,
   runAiRunner,
   runVerify,
   runWithInput,
@@ -138,23 +139,11 @@ export async function runAiFixesInWorktrees(
     .slice(0, maxFiles);
   if (entries.length === 0) return outcome;
 
-  const unshitDir = join(scan.rootDir, '.unshit');
-  const lockPath = join(unshitDir, 'lock');
-  await mkdir(unshitDir, { recursive: true });
-
   let lockAcquired = false;
   let baseSha = '';
   try {
-    try {
-      await writeFile(lockPath, `${process.pid}\n`, { flag: 'wx' });
-      lockAcquired = true;
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException)?.code;
-      if (code === 'EEXIST') {
-        throw new Error('Swarm fix already running: lockfile exists');
-      }
-      throw err;
-    }
+    await acquireFixLock(scan.rootDir);
+    lockAcquired = true;
 
     try {
       const { stdout } = await git(['rev-parse', 'HEAD'], scan.rootDir);
@@ -180,8 +169,6 @@ export async function runAiFixesInWorktrees(
     }
     return outcome;
   } finally {
-    if (lockAcquired) {
-      await rm(lockPath, { force: true }).catch(() => {});
-    }
+    if (lockAcquired) await releaseFixLock(scan.rootDir);
   }
 }

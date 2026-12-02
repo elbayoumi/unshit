@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { test } from 'node:test';
+import { promisify } from 'node:util';
+import { DEFAULT_CONFIG } from '../src/config.js';
+import { runFix } from '../src/core/fixer.js';
+import { runScan } from '../src/core/scanner.js';
+import { runSwarmFix } from '../src/core/swarm-fixer.js';
+
+const execFileAsync = promisify(execFile);
+const ORIGINAL = 'const value: any = 1;\nvoid value;\n';
+const FIXED = 'const value: unknown = 1;\nvoid value;\n';
+
+async function withRepo(
+  files: Record<string, string>,
+  agent: string[],
+  fn: (dir: string) => Promise<void>,
+): Promise<void> {
+  const dir = await mkdtemp(join(tmpdir(), 'unshit-swarm-'));
+  const binDir = await mkdtemp(join(tmpdir(), 'unshit-swarm-bin-'));
+  const savedPath = process.env.PATH;
+  try {
+    for (const [name, content] of Object.entries({ '.gitignore': '.unshit/\n', ...files })) {
+      await mkdir(join(dir, name, '..'), { recursive: true });
+      await writeFile(join(dir, name), content, 'utf8');
+    }
+    for (const args of [['init', '-q'], ['config', 'user.email', 't@e.com'], ['config', 'user.name', 'T'], ['add', '-A'], ['commit', '-qm', 'init']]) {
+      await execFileAsync('git', args, { cwd: dir });
+    }
+    await writeFile(join(binDir, 'opencode'), ['#!/bin/sh', ...agent, ''].join('\n'), 'utf8');
+    await chmod(join(binDir, 'opencode'), 0o755);
+    process.env.PATH = `${binDir}${delimiter}${savedPath ?? ''}`;
+    await fn(dir);
+  } finally {
+    process.env.PATH = savedPath;
+    await rm(dir, { recursive: true, force: true });
+    await rm(binDir, { recursive: true, force: true });
+  }
+}
+
+async function scanOf(dir: string, verifyCommand?: string) {
+  const config = {
+    ...DEFAULT_CONFIG,
+    disabledRules: ['ts/unused-file', 'ts/unused-export', 'ts/unused-type-export'],
+    aiRunner: 'opencode' as const,
+    verifyCommand,
+  };
+  return runScan(dir, config);
+}
+
+const FIX_ALL = [
+  'for f in a.ts b.ts c.ts; do',
+  '  case "$*" in *"findings in $f."*) printf \'const value: unknown = 1;\\nvoid value;\\n\' > "$f";; esac',
+  'done',
+  'exit 0',
+];
+const THREE = { 'a.ts': ORIGINAL, 'b.ts': ORIGINAL, 'c.ts': ORIGINAL };
+
+test('swarm --apply puts the verified patches in the project, not only in its report', async () => {
+  await withRepo(THREE, FIX_ALL, async (dir) => {
+    const summary = await runSwarmFix(await scanOf(dir, 'true'), { apply: true, concurrency: 3 });
+    assert.equal(summary.appliedCount, 3);
+    for (const name of ['a.ts', 'b.ts', 'c.ts']) {
+      assert.equal(await readFile(join(dir, name), 'utf8'), FIXED, name);
+    }
+    const { stdout } = await execFileAsync('git', ['rev-parse', 'HEAD'], { cwd: dir });
+    assert.equal(stdout.trim(), summary.baseSha);
+  });
+});
+
+test('swarm --apply leaves the project alone for a failing verify and for an edit outside the file', async () => {
+  const agent = [
+    "case \"$(pwd)\" in *) ;; esac",
+    "printf 'const value: unknown = 1;\\nvoid value;\\n' > a.ts",
+    "printf 'const value: unknown = 1;\\nvoid value;\\n' > b.ts",
+    "printf 'const touched = 1;\\n' > extra.ts",
+  ];
+  await withRepo({ 'a.ts': ORIGINAL, 'b.ts': ORIGINAL }, agent, async (dir) => {
+    const summary = await runSwarmFix(await scanOf(dir, 'true'), { apply: true });
+    assert.equal(summary.appliedCount, 0);
+    assert.equal(await readFile(join(dir, 'a.ts'), 'utf8'), ORIGINAL);
+    assert.equal(await readFile(join(dir, 'b.ts'), 'utf8'), ORIGINAL);
+  });
+  await withRepo({ 'a.ts': ORIGINAL }, FIX_ALL, async (dir) => {
+    const summary = await runSwarmFix(await scanOf(dir, 'false'), { apply: true });
+    assert.equal(summary.appliedCount, 0);
+    assert.equal(await readFile(join(dir, 'a.ts'), 'utf8'), ORIGINAL);
+  });
+});
+
+test('a lock left by a process that no longer exists is cleared; a live holder refuses with the way out', async () => {
+  await withRepo({ 'a.ts': ORIGINAL }, FIX_ALL, async (dir) => {
+    await mkdir(join(dir, '.unshit'), { recursive: true });
+    await writeFile(join(dir, '.unshit', 'lock'), '2147483646\n', 'utf8');
+    const summary = await runSwarmFix(await scanOf(dir, 'true'), { apply: true });
+    assert.equal(summary.appliedCount, 1);
+    await execFileAsync('git', ['reset', '-q', '--hard'], { cwd: dir });
+
+    await writeFile(join(dir, '.unshit', 'lock'), `${process.pid}\n`, 'utf8');
+    await assert.rejects(runSwarmFix(await scanOf(dir, 'true'), { apply: true }), /pid \d+.*unshit fix --abort/s);
+    await assert.rejects(runFix(await scanOf(dir, 'true'), { apply: true, ai: true }), /unshit fix --abort/);
+    assert.equal(await readFile(join(dir, '.unshit', 'lock'), 'utf8'), `${process.pid}\n`, 'a live holder keeps its lock');
+  });
+});
