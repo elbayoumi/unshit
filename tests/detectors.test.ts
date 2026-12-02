@@ -432,9 +432,12 @@ export const deadConst = 42;
       const typeDead = scan.findings.filter((f) => f.ruleId === 'ts/unused-type-export');
       assert.equal(valDead.length, 1);
       assert.match(valDead[0]?.evidence ?? '', /deadConst/);
-      // Locally used / *Props types are part of an exported signature, so only the truly unreferenced type is flagged.
-      assert.equal(typeDead.length, 1);
-      assert.match(typeDead[0]?.evidence ?? '', /UnusedType/);
+      // A type used only in its own module (even in an exported signature) is reported as local-only;
+      // dropping `export` does not break declaration emit for a same-module type.
+      assert.equal(typeDead.length, 2);
+      const byName = (n: string) => typeDead.find((f) => (f.evidence ?? '').includes(n));
+      assert.match(byName('CompProps')?.message ?? '', /used only locally/);
+      assert.match(byName('UnusedType')?.message ?? '', /zero references/);
     },
   );
 });

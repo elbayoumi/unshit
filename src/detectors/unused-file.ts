@@ -4,10 +4,13 @@ import type { Detector, DetectorContext, FileEntry, Finding } from '../contracts
 import { createSourceFileForEntry } from '../walker.js';
 import { isDeclarationFile, runtimeSiblingsOf } from '../core/declaration-file.js';
 import { folderLoadedFiles } from '../core/dynamic-loaders.js';
-import { buildImportGraph, createTsSpecResolver } from '../core/import-graph.js';
+import { buildImportGraph, createTsSpecResolver, jsdocImportSpecs, referencePathSpec } from '../core/import-graph.js';
+import { COMPONENT_EXTS, MDX_EXTS } from '../core/import-graph/constants.js';
+import { extractScriptBlocks } from '../core/import-graph/ts.js';
 import { entryPointFileSet } from './dead-exports.js';
 import { collectModuleSpecs, safeReadText } from './deps-shared.js';
 import { collectPathLiteralRefTargets, resolveExactRef } from './path-literals.js';
+import { collectIndirectRefTargets } from './unused-file-refs.js';
 import { basenameOf, directoryOf as posixDirname } from '../core/project-paths.js';
 import { standaloneFiles } from './standalone-files.js';
 
@@ -40,6 +43,20 @@ function packageScriptsOf(content: string): Record<string, unknown> | null {
   return scripts as Record<string, unknown>;
 }
 
+/**
+ * esbuild named-entry-point token `name=path`: `name` is the output name,
+ * `path` is an exact input path relative to the package. `name` must be
+ * non-empty and not start with `-` (a `--flag=value` is never an entry point);
+ * `path` must resolve exactly against scanned files. Returns `path`, or null.
+ */
+function esbuildNamedEntryPath(token: string): string | null {
+  const eq = token.indexOf('=');
+  if (eq <= 0 || eq === token.length - 1) return null; // no `=`, empty name, or empty path
+  const name = token.slice(0, eq);
+  if (name.startsWith('-')) return null; // `--flag=value`, not a named entry point
+  return token.slice(eq + 1);
+}
+
 /** Every scanned-file path a single package's script values point at. */
 function scriptTargetsFor(dir: string, scripts: Record<string, unknown>, fileSet: Set<string>): Set<string> {
   const found = new Set<string>();
@@ -48,6 +65,12 @@ function scriptTargetsFor(dir: string, scripts: Record<string, unknown>, fileSet
     for (const token of value.split(SCRIPT_TOKEN_SPLIT_RE)) {
       const target = resolveExactRef(dir, token, fileSet);
       if (target) found.add(target);
+      // esbuild named entry points `name=path`: resolve `path` exactly; `name` itself is irrelevant.
+      const namedPath = esbuildNamedEntryPath(token);
+      if (namedPath !== null) {
+        const namedTarget = resolveExactRef(dir, namedPath, fileSet);
+        if (namedTarget) found.add(namedTarget);
+      }
     }
   }
   return found;
@@ -91,15 +114,37 @@ function collectConfigRefTargets(ctx: DetectorContext): Set<string> {
   return used;
 }
 
-/** Resolved targets of dynamic `import()` calls, reusing the memoized spec collection. */
+function sourceFilesOf(file: FileEntry): ts.SourceFile[] {
+  if (file.sourceFile) return [file.sourceFile];
+  if (COMPONENT_EXTS.has(file.ext) || MDX_EXTS.has(file.ext)) {
+    const blocks = extractScriptBlocks(file).map((b) => b.sourceFile);
+    if (blocks.length > 0) return blocks;
+  }
+  const created = createSourceFileForEntry(file);
+  return created ? [created] : [];
+}
+
+/** Resolved targets of `import()` calls and `import('./x').T` types, reusing the memoized spec collection. */
 function dynamicImportTargets(ctx: DetectorContext): Set<string> {
   const resolve = createTsSpecResolver(ctx);
   const targets = new Set<string>();
-  for (const file of ctx.files) {
-    for (const spec of collectModuleSpecs(file)) {
-      if (spec.kind !== 'dynamic-import') continue;
-      const res = resolve(spec.text, file);
-      if (res.internal && res.target) targets.add(res.target);
+  for (const file of [...ctx.files, ...(ctx.usageSources ?? [])]) {
+    if (file.sourceFile) {
+      for (const spec of collectModuleSpecs(file)) {
+        if (!spec.kind) continue;
+        const res = resolve(spec.text, file);
+        if (res.internal && res.target) targets.add(res.target);
+      }
+      continue;
+    }
+    const sfs = sourceFilesOf(file);
+    const entries: FileEntry[] = sfs.length > 0 ? sfs.map((sf) => ({ ...file, sourceFile: sf })) : [file];
+    for (const entry of entries) {
+      for (const spec of collectModuleSpecs(entry)) {
+        if (!spec.kind) continue;
+        const res = resolve(spec.text, file);
+        if (res.internal && res.target) targets.add(res.target);
+      }
     }
   }
   return targets;
@@ -132,14 +177,19 @@ function typeOnlyImportTargets(ctx: DetectorContext): Set<string> {
     const res = resolve(spec, file);
     if (res.internal && res.target) targets.add(res.target);
   };
-  for (const file of ctx.files) {
-    const sf = file.sourceFile ?? createSourceFileForEntry(file);
-    if (!sf) continue;
-    for (const stmt of sf.statements) {
-      if (ts.isImportDeclaration(stmt) && ts.isStringLiteral(stmt.moduleSpecifier)) {
-        if (isAllTypeOnlyImport(stmt.importClause)) add(stmt.moduleSpecifier.text, file);
-      } else if (ts.isExportDeclaration(stmt) && stmt.moduleSpecifier && ts.isStringLiteral(stmt.moduleSpecifier)) {
-        if (isAllTypeOnlyExport(stmt)) add(stmt.moduleSpecifier.text, file);
+  for (const file of [...ctx.files, ...(ctx.usageSources ?? [])]) {
+    for (const sf of sourceFilesOf(file)) {
+      for (const ref of sf.referencedFiles) add(referencePathSpec(ref.fileName), file);
+      for (const spec of jsdocImportSpecs(sf)) add(spec, file);
+      for (const stmt of sf.statements) {
+        if (ts.isImportDeclaration(stmt) && ts.isStringLiteral(stmt.moduleSpecifier)) {
+          if (isAllTypeOnlyImport(stmt.importClause)) add(stmt.moduleSpecifier.text, file);
+        } else if (ts.isExportDeclaration(stmt) && stmt.moduleSpecifier && ts.isStringLiteral(stmt.moduleSpecifier)) {
+          if (isAllTypeOnlyExport(stmt)) add(stmt.moduleSpecifier.text, file);
+        } else if (ts.isImportEqualsDeclaration(stmt) && ts.isExternalModuleReference(stmt.moduleReference)
+          && ts.isStringLiteral(stmt.moduleReference.expression)) {
+          add(stmt.moduleReference.expression.text, file); // `import type x = require()` has no graph edge
+        }
       }
     }
   }
@@ -176,14 +226,17 @@ export const unusedFileDetector: Detector = {
     const scriptRefs = collectScriptRefTargets(ctx);
     const configRefs = collectConfigRefTargets(ctx);
     const pathLitRefs = collectPathLiteralRefTargets(ctx);
+    const isReferenced = (rel: string): boolean => entries.has(rel)
+      || graph.incomingOf(rel).length > 0 || dynamic.has(rel) || typeOnly.has(rel)
+      || scriptRefs.has(rel) || configRefs.has(rel) || pathLitRefs.has(rel);
+    const indirect = collectIndirectRefTargets(ctx, isReferenced);
     const folderLoaded = folderLoadedFiles(ctx.files);
     const standalone = standaloneFiles(ctx);
     const findings: Finding[] = [];
     for (const file of ctx.files) {
       if (!TS_LIKE.has(file.ext) || isDeclarationFile(file.relPath)) continue;
-      if (entries.has(file.relPath) || folderLoaded.has(file.relPath) || standalone.has(file.relPath)) continue;
-      if (graph.incomingOf(file.relPath).length > 0 || dynamic.has(file.relPath) || typeOnly.has(file.relPath)) continue;
-      if (scriptRefs.has(file.relPath) || configRefs.has(file.relPath) || pathLitRefs.has(file.relPath)) continue;
+      if (isReferenced(file.relPath) || indirect.has(file.relPath)
+        || folderLoaded.has(file.relPath) || standalone.has(file.relPath)) continue;
       findings.push({
         ruleId: this.id,
         category: 'dead-code',

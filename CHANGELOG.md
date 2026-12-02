@@ -5,6 +5,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Fixed
+- `unshit fix --apply` no longer deletes or un-exports code that is still used: files Next.js and Docusaurus load by name or alias, files reached through globs, loader directories, command strings, Dockerfiles, JSDoc, `/// <reference path>`, `import x = require()`, import types and symlinks, and dependencies that config files or sibling packages use. Components and MDX count as usage-only sources.
+- `fix` skips any file edited after the scan, and a dry run now previews exactly the deletions and edits `--apply` makes, across every pass.
+
+### Changed
+- Ported from `dev/r19-fix-safety`: anchored excludes, indirect file references (`unused-file-refs`), peer and usage-aware dependency checks, and a rolling-hash clone window index.
+
 ## [0.9.0] - 2026-11-30
 
 ### Added

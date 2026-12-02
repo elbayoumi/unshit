@@ -484,3 +484,18 @@ doc itself. It is indexed in `docs/research/README.md`.
   out-of-scope rows (0/20, 0/30 found) are a documented scope limit, not missed recall.
 - Absolute latencies move with machine load; quote the ratio or re-run, not a stale number.
 - No detector is tuned to any of these benchmarks; misses are reported as measured.
+
+## 17. Round 18: unshit vs knip on installed copies — `benchmark/r18/`
+
+Protocol: `docs/research/r18-protocol.md`. Needs project copies with dependencies
+installed, and a built `dist/`. knip executes project config files, so start it
+under a sanitized environment (`env -i` with a temporary `HOME`). It removes each
+copy's `.unshit/` before every run.
+
+```bash
+node benchmark/r18/run.mjs --out <raw-dir> --knip <tools>/node_modules/.bin/knip <project> [...]
+node benchmark/r18/sample.mjs --raw <raw-dir> --projects <copies-dir> --out <dir> <project> [...]
+node benchmark/r18/metrics.mjs --key <dir>/key.json --draw-second
+node benchmark/r18/metrics.mjs --key <dir>/key.json --primary <files> --second <files> [--third <files>]
+```
+
