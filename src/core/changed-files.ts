@@ -151,17 +151,22 @@ export async function getChangedFiles(rootDir: string, baseRef = 'HEAD'): Promis
   await assertWorkTree(rootDir);
   await resolveMergeBase(rootDir, baseRef);
 
-  // A fresh repo has no HEAD to diff against; `git status` below still lists everything.
-  if (baseRef !== 'HEAD' || (await hasHeadCommit(rootDir))) {
+  // The change set is the net difference between the merge base and the files on disk, so an edit
+  // that was staged and then undone, or committed and then reverted, is not a change. A fresh repo
+  // has no HEAD to diff against; `git status` below still lists everything.
+  if (await hasHeadCommit(rootDir)) {
+    const base = await resolveMergeBase(rootDir, baseRef);
     try {
       // -z keeps non-ASCII and whitespace-bearing names verbatim instead of quoting them.
-      const { stdout } = await execFileAsync('git', ['diff', '--relative', '--name-only', '-z', `${baseRef}...HEAD`], { cwd: rootDir, maxBuffer });
+      const { stdout } = await execFileAsync('git', ['diff', '--relative', '--name-only', '--no-renames', '--diff-filter=d', '-z', base, '--', '.'], { cwd: rootDir, maxBuffer });
       for (const file of stdout.split('\0')) {
         if (file) changed.add(file.replaceAll('\\', '/'));
       }
+      for (const file of await getUntrackedFiles(rootDir)) changed.add(file.replaceAll('\\', '/'));
     } catch (err) {
       throw gitFailure(`git diff against "${baseRef}" failed`, err);
     }
+    return changed;
   }
 
   const prefix = await getPathPrefix(rootDir);

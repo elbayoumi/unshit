@@ -5,6 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Fixed
+- `guard --changed` (CLI and MCP) scans the whole project again and then filters to the changed files and lines, so a new unused file or export in the change is reported. It had skipped every cross-file rule and passed such changes. The cost is a slower run: on hono (589 files) a warm run went from 0.2 s to 2.4 s. Pass `--fast` (MCP: `fast: true`) to keep the old behaviour and skip the cross-file rules.
+- `guard --changed` lists the files that differ between the merge base and the files on disk. An edit staged and then undone, or committed and then reverted, no longer puts an unchanged file in scope.
+- The MCP server answers every request. A corrupt `unshit.baseline.json`, a missing git ref and any other failure come back as a tool result with `isError: true`, an unknown tool or method gets an error reply, and invalid JSON gets a parse error; the server keeps running. Before, a corrupt baseline stopped the process without a reply.
+- MCP tools reject arguments they do not know or that have the wrong type, instead of ignoring them. `base` in place of `baseRef` used to return `passed: true`.
+- `guard --lines` and `guard --fast` without `--changed` exit 2 instead of being ignored.
+
+### Changed
+- Added the Round 4 performance report (`docs/DELIVERY_R4_REPORT_AR.md`) and `benchmark/perf-round4.mjs`, which alternates a baseline and a candidate build over 100 runs per case.
+
 ## [0.10.2] - 2026-12-02
 
 ### Security

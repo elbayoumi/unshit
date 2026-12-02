@@ -45,7 +45,7 @@ function printHelp(): number {
     '  hotspots [path] Rank files by churn and finding density (--since 90.days, --top 10, --json, --no-cache)',
     '  structure [path] Diagnose project directory/module health (archetype, layout, cycles, boundary leaks, verdict, --fail-on error|warn|info, --no-cache)',
     '  pin [path]     Capture unshit.baseline.json characterization snapshot (--no-cache)',
-    '  guard [path]   Fail CI/pre-commit on regressions (--changed [baseRef] for diff-only PRs, --lines for changed-line scope, --no-cache)',
+    '  guard [path]   Fail CI/pre-commit on regressions (--changed [baseRef] for diff-only PRs, --lines for changed-line scope, --fast to scan only the changed files and skip cross-file rules, --no-cache)',
     '  pr [path]      PR review: report findings introduced on branch changes vs base (--base <ref>, --format human|markdown|json)',
     '  fix [path]     Dry-run by default; pass --apply for deterministic fixes (+ --ai for OpenCode/Claude; --swarm for parallel worktree AI fixer; --abort to clean stale worktrees, --no-cache)',
     '  init [path]    Bootstrap config, baseline, and Claude Code PreToolUse hook (--force to overwrite, --auto to detect & validate unconfigured extensions)',
@@ -87,8 +87,10 @@ export async function main(argv: string[]): Promise<number> {
   if (cmd === 'guard' && getFlag(rest, '--changed')) {
     const baseRef = getOpt(rest, '--base') ?? 'HEAD';
     const { getChangedFiles } = await import('./core/changed-files.js');
+    // Fail fast on git errors. The scan stays whole unless --fast: cross-file rules need every file.
     try {
-      onlyFiles = await getChangedFiles(targetDir, baseRef);
+      const changedFiles = await getChangedFiles(targetDir, baseRef);
+      if (getFlag(rest, '--fast')) onlyFiles = changedFiles;
     } catch (err) {
       console.error(err instanceof Error ? err.message : String(err));
       return 3;
