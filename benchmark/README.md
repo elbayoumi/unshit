@@ -58,6 +58,7 @@ afterwards, so this pass committed no stale benchmark results.
 | 14 | `--changed` / cache equivalence | `node benchmark/changed-equivalence.mjs --out …` | 20.8 s | `docs/research/perf-r14.md` |
 | 15 | Independent dead-code oracle | `node benchmark/oracle/run.mjs` | 27.0 s | `docs/research/oracle-audit.md` |
 | 16 | Polyglot recall and FP | `node benchmark/polyglot/run.mjs` | 0.8 s | `docs/research/polyglot-recall.md` |
+| 17 | Fix round 1 (real projects, kill -9) | `benchmark/fix-round1/run.sh <name>`, `kill.sh <s>` | about 1 min per project | `docs/DELIVERY_R1_REPORT_V0102_AR.md`, `benchmark/fix-round1/README.md` |
 
 Commands with a documented default output that was **not** re-run verbatim in this pass
 because it overwrites a tracked result file: the g4 and recall defaults (run instead with
