@@ -1,10 +1,40 @@
 import { constants, existsSync, readFileSync } from 'node:fs';
 import { cp, lstat, mkdir, mkdtemp, readdir, readlink, realpath, rm, stat, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { isPathExcluded } from '../exclude.js';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 
 /** Version-control data and regenerated caches no fix reads. */
-const NOT_COPIED = new Set(['.git', '.next', '.turbo']);
+const NOT_COPIED = new Set(['.git', '.next', '.turbo', '.ssh', '.aws', '.gnupg']);
+
+
+/** Files that hold credentials. No fix reads them, so they never leave the project. */
+const SECRET_NAME = /^(\.env(\..+)?|\.npmrc|\.netrc|id_(rsa|dsa|ecdsa|ed25519)(\.pub)?|.+\.(pem|key|p12|pfx))$/i;
+const ENV_TEMPLATE = /^\.env\.(example|sample|template|dist|defaults?)$/i;
+
+export function isSecretFile(name: string): boolean {
+  return SECRET_NAME.test(name) && !ENV_TEMPLATE.test(name);
+}
+
+const DEFAULT_MAX_BYTES = 1024 * 1024 * 1024;
+
+/** Largest copy a preview may make; `UNSHIT_PREVIEW_MAX_BYTES` overrides it. */
+function maxBytes(): number {
+  const value = Number(process.env.UNSHIT_PREVIEW_MAX_BYTES);
+  return Number.isFinite(value) && value > 0 ? value : DEFAULT_MAX_BYTES;
+}
+
+/** The preview would copy more than the budget allows; it stops rather than fill the disk or cut the copy short. */
+export class ShadowCopyTooLargeError extends Error {
+  constructor(limit: number) {
+    super(
+      `fix preview needs a copy of the project larger than ${Math.round(limit / 1024 / 1024)} MB. ` +
+        'Nothing was changed. Exclude build output or large data with `exclude` in the config, ' +
+        'or raise the limit with UNSHIT_PREVIEW_MAX_BYTES.',
+    );
+    this.name = 'ShadowCopyTooLargeError';
+  }
+}
 
 function isWorkspaceRoot(dir: string): boolean {
   if (existsSync(join(dir, 'pnpm-workspace.yaml'))) return true;
@@ -93,7 +123,11 @@ async function relinkAbsolute(source: string, copy: string, base: string, shadow
  * Runs `fn` on a throwaway copy of the project. Installed dependencies are
  * linked rather than copied, and no fix writes inside them.
  */
-export async function withShadowCopy<T>(rootDir: string, fn: (shadowRoot: string) => Promise<T>): Promise<T> {
+export async function withShadowCopy<T>(
+  rootDir: string,
+  fn: (shadowRoot: string) => Promise<T>,
+  exclude: string[] = [],
+): Promise<T> {
   const root = await realpath(rootDir);
   const base = copyBase(root);
   const temp = await realpath(await mkdtemp(join(tmpdir(), 'unshit-preview-')));
@@ -101,6 +135,8 @@ export async function withShadowCopy<T>(rootDir: string, fn: (shadowRoot: string
     const target = join(temp, basename(base));
     const installed: string[] = [];
     const links: string[] = [];
+    const limit = maxBytes();
+    let copied = 0;
     await cp(base, target, {
       recursive: true,
       verbatimSymlinks: true,
@@ -113,7 +149,15 @@ export async function withShadowCopy<T>(rootDir: string, fn: (shadowRoot: string
           return false;
         }
         if (NOT_COPIED.has(name)) return false;
+        // The scan never reads excluded paths, so neither the copy nor its budget needs them.
+        const underRoot = relative(root, source);
+        if (!underRoot.startsWith('..') && isPathExcluded(underRoot, exclude)) return false;
         const stats = await lstat(source);
+        if (stats.isFile()) {
+          if (isSecretFile(name)) return false;
+          copied += stats.size;
+          if (copied > limit) throw new ShadowCopyTooLargeError(limit);
+        }
         if (stats.isSymbolicLink()) links.push(source);
         return stats.isFile() || stats.isDirectory() || stats.isSymbolicLink();
       },

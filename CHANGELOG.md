@@ -5,6 +5,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.10.2] - 2026-12-02
+
+### Security
+- The `fix` dry-run preview no longer copies credential files (`.env*` except templates, `.npmrc`, `.netrc`, SSH keys and `.ssh`/`.aws`/`.gnupg` directories, `*.pem`, `*.key`, `*.p12`, `*.pfx`) into the temporary directory. It stops with a clear error, changing nothing, when the copy would exceed 1 GB, not counting or copying paths in `exclude` (`UNSHIT_PREVIEW_MAX_BYTES` overrides the limit).
+
+### Fixed
+- `guard --changed` scopes working-tree status to the requested directory. A modified or untracked file outside it can no longer bring a same-named file into scope.
+- `guard --changed --lines` and `pr` compare the merge base directly with the current files, so local edits that shift or undo committed lines are evaluated correctly. Staged files before the first commit are included, and failures reading the diff are reported.
+
+## [0.10.1] - 2026-12-02
+
+### Changed
+- `ts/no-explicit-any` reports `any` inside pure type positions (type aliases, interfaces, generic constraints and defaults, function and constructor types) and any `any` in type-test files (`test-d/`, `*.test-d.*`, `type-tests/`) at `info` severity with confidence 0.6, so type-heavy libraries that use `any` for variance-safe generics are no longer scored like value-level `any`.
+
+### Fixed
+- Benchmark scripts (`bench/`, `benchmark(s)/` at any depth, `*.bench.*`) and type-test files (`*.test-d.*`, `*.spec-d.*`, `type-tests/`) are entry points, so they are no longer reported as unused files or unused exports.
+- `db/query-in-loop` needs evidence of a database client for the Prisma-shaped `x.model.method()` pattern: calls on known `Map`/`Set`/array receivers (such as `cache.items.delete(k)`) are ignored, and a client-looking name in a file with no ORM import or client type is reported at confidence 0.55 instead of 0.95.
+- `fix --apply` keeps files that look like intentional scripts even when they export something: a `require.main === module` or `import.meta.main`/`import.meta.url` guard, `process.exit` or `process.stdin`. Benchmark and type-test paths are protected from deletion.
+
 ## [0.10.0] - 2026-12-01
 
 ### Changed
@@ -29,6 +48,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - `deps/unused-dependency`: a mention in a comment, or inside a longer name (`pg` in `pg-boss` or `@types/pg`), no longer counts as use, so some previously hidden findings now appear.
 - `ts/unused-export` / `ts/unused-type-export`: wildcard subpaths of a published package (`"./*"`) and explicit subpaths into nested build output now map back to their source files, so their exports count as public API. Private packages and test files are not treated as published.
 - `ts/unused-type-export`: files that are entries only by framework or runner convention no longer hide their type exports, and `*Props` types are no longer all skipped, so some previously hidden findings now appear.
+
 
 ## [0.9.0] - 2026-11-30
 
@@ -239,7 +259,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 - npm package metadata.
 
-[Unreleased]: https://github.com/elbayoumi/unshit/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/elbayoumi/unshit/compare/v0.10.2...HEAD
+[0.10.2]: https://github.com/elbayoumi/unshit/compare/v0.10.1...v0.10.2
+[0.10.1]: https://github.com/elbayoumi/unshit/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/elbayoumi/unshit/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/elbayoumi/unshit/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/elbayoumi/unshit/compare/v0.7.0...v0.8.0

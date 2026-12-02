@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { getChangedFiles } from '../src/core/changed-files.js';
+import { getChangedFiles, getChangedLineRanges } from '../src/core/changed-files.js';
 
 const execFileAsync = promisify(execFile);
 const BIN = resolve(fileURLToPath(new URL('../../bin/unshit.js', import.meta.url)));
@@ -91,5 +91,70 @@ test('getChangedFiles strips the subdirectory prefix through a symlinked path', 
     await writeFile(join(repo, 'pkg', 'a.ts'), 'export const a = 1;\n', 'utf8');
     await symlink(repo, join(dir, 'link'), 'dir');
     assert.deepEqual([...(await getChangedFiles(join(dir, 'link', 'pkg')))], ['a.ts']);
+  });
+});
+
+test('a sibling change cannot put an unchanged package file of the same name in scope', async () => {
+  await withTempDir(async (dir) => {
+    await initRepo(dir);
+    const pkg = join(dir, 'pkg');
+    await mkdir(pkg);
+    await writeFile(join(pkg, 'index.ts'), 'export const a: any = 1;\n');
+    await git(dir, ['add', '.']);
+    await git(dir, ['commit', '-qm', 'base']);
+    await writeFile(join(dir, 'index.ts'), 'outside\n');
+    assert.deepEqual([...await getChangedFiles(pkg)], []);
+    assert.equal((await getChangedLineRanges(pkg)).size, 0);
+    assert.equal((await guardExit([pkg, '--changed', '--lines'], dir)).code, 0);
+  });
+});
+
+test('changed lines use final working-tree coordinates when local edits shift committed changes', async () => {
+  await withTempDir(async (dir) => {
+    await initRepo(dir);
+    const file = join(dir, 'index.ts');
+    const base = 'export const a = 1;\nexport const b = 2;\n';
+    await writeFile(file, base);
+    await git(dir, ['add', '.']);
+    await git(dir, ['commit', '-qm', 'base']);
+    await git(dir, ['branch', 'comparison']);
+    const modified = base + 'export const c: any = 3;\n';
+    await writeFile(file, modified);
+    await git(dir, ['commit', '-qam', 'introduce finding']);
+    await writeFile(file, '// note\n' + modified);
+    assert.deepEqual((await getChangedLineRanges(dir, 'comparison')).get('index.ts'), [
+      { start: 1, end: 1 }, { start: 4, end: 4 },
+    ]);
+    const res = await guardExit(['.', '--changed', '--lines', '--base', 'comparison'], dir);
+    assert.equal(res.code, 1);
+    assert.match(res.stderr, /ts\/no-explicit-any\] index\.ts:4/);
+    const pr = await execFileAsync(process.execPath, [BIN, 'pr', '.', '--base', 'comparison', '--format', 'json', '--no-cache'], { cwd: dir });
+    assert.ok(JSON.parse(pr.stdout).findings.some((f: { ruleId: string; line: number }) =>
+      f.ruleId === 'ts/no-explicit-any' && f.line === 4));
+    await writeFile(file, base);
+    assert.equal((await getChangedLineRanges(dir, 'comparison')).size, 0);
+  });
+});
+
+test('line scope includes staged files before the first commit', async () => {
+  await withTempDir(async (dir) => {
+    await initRepo(dir);
+    await writeFile(join(dir, 'index.ts'), 'export const a: any = 1;\n');
+    await git(dir, ['add', '.']);
+    assert.equal((await guardExit(['.', '--changed', '--lines'], dir)).code, 1);
+  });
+});
+
+test('guard --lines reports a Git patch read failure as an incomplete check', async () => {
+  await withTempDir(async (dir) => {
+    await initRepo(dir);
+    await writeFile(join(dir, 'index.ts'), 'export const a = 1;\n');
+    await git(dir, ['add', '.']);
+    await git(dir, ['commit', '-qm', 'base']);
+    await writeFile(join(dir, 'index.ts'), 'export const a: any = 1;\n');
+    await git(dir, ['config', 'diff.orderFile', 'missing-order-file']);
+    const res = await guardExit(['.', '--changed', '--lines'], dir);
+    assert.equal(res.code, 3);
+    assert.doesNotMatch(res.stdout, /PASS/);
   });
 });
