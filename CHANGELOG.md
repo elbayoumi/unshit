@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.10.2] - 2026-12-02
+
 ### Security
 - The `fix` dry-run preview no longer copies credential files (`.env*` except templates, `.npmrc`, `.netrc`, SSH keys and `.ssh`/`.aws`/`.gnupg` directories, `*.pem`, `*.key`, `*.p12`, `*.pfx`) into the temporary directory. It stops with a clear error, changing nothing, when the copy would exceed 1 GB, not counting or copying paths in `exclude` (`UNSHIT_PREVIEW_MAX_BYTES` overrides the limit).
 
@@ -257,7 +259,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 - npm package metadata.
 
-[Unreleased]: https://github.com/elbayoumi/unshit/compare/v0.10.1...HEAD
+[Unreleased]: https://github.com/elbayoumi/unshit/compare/v0.10.2...HEAD
+[0.10.2]: https://github.com/elbayoumi/unshit/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/elbayoumi/unshit/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/elbayoumi/unshit/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/elbayoumi/unshit/compare/v0.8.0...v0.9.0
