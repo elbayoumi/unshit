@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Changed
+- Added the Round 1 report for v0.10.2 (`docs/DELIVERY_R1_REPORT_V0102_AR.md`) and its harness in `benchmark/fix-round1/`; the old report is marked as superseded.
+
 ## [0.10.2] - 2026-12-02
 
 ### Security
