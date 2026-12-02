@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Changed
-- `ts/no-explicit-any` reports `any` inside pure type positions (type aliases, interfaces, generic constraints and defaults, function and constructor types) at `info` severity with confidence 0.6, so type-heavy libraries that use `any` for variance-safe generics are no longer scored like value-level `any`.
+- `ts/no-explicit-any` reports `any` inside pure type positions (type aliases, interfaces, generic constraints and defaults, function and constructor types) and any `any` in type-test files (`test-d/`, `*.test-d.*`, `type-tests/`) at `info` severity with confidence 0.6, so type-heavy libraries that use `any` for variance-safe generics are no longer scored like value-level `any`.
 
 ### Fixed
 - Benchmark scripts (`bench/`, `benchmark(s)/` at any depth, `*.bench.*`) and type-test files (`*.test-d.*`, `*.spec-d.*`, `type-tests/`) are entry points, so they are no longer reported as unused files or unused exports.
