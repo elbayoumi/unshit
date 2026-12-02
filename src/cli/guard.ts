@@ -12,6 +12,11 @@ export async function runGuardCommand({ targetDir, scan, rest }: CommandContext)
   const changed = getFlag(rest, '--changed');
   const lines = getFlag(rest, '--lines');
   const baseRef = getOpt(rest, '--base') ?? 'HEAD';
+  const fast = getFlag(rest, '--fast');
+  if ((lines || fast) && !changed) {
+    console.error(`unshit guard: ${lines ? '--lines' : '--fast'} requires --changed.`);
+    return 2;
+  }
   const { loadBaseline, getChangedFiles, getChangedLineRanges, evaluateGuard } = await import('../core/pinner.js');
   let baseline: Awaited<ReturnType<typeof loadBaseline>>;
   try {
@@ -40,7 +45,7 @@ export async function runGuardCommand({ targetDir, scan, rest }: CommandContext)
     ? [...changedLineRanges.values()].reduce((sum, ranges) => sum + ranges.length, 0)
     : 0;
   const scopeLabel = changed
-    ? ` (changed: ${changedFiles?.size ?? 0} files${changedLineRanges ? `, ${lineCount} line ranges` : ''})`
+    ? ` (changed: ${changedFiles?.size ?? 0} files${changedLineRanges ? `, ${lineCount} line ranges` : ''}${fast ? ', fast: cross-file rules skipped' : ''})`
     : '';
   console.log(
     `unshit guard${scopeLabel}: ${res.passed ? 'PASS' : 'FAIL'} | score ${res.baselineScore} -> ${res.currentScore} | new: ${res.newFindings.length} | resolved: ${res.resolvedCount}`,
