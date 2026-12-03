@@ -62,6 +62,9 @@ export async function runStructureCommand({ rest, scan, format }: CommandContext
         console.log(`  [${v.severity.toUpperCase()}] ${v.fromFile} -> ${v.toFile} (${v.reason})`);
       });
     }
+    if (architecture.incompleteScopes.length > 0) {
+      console.log('Incomplete ' + architecture.incompleteScopes.join(', '));
+    }
     if (architecture.advice) {
       console.log(`Advice     ${architecture.advice}`);
     }
@@ -82,9 +85,15 @@ export async function runStructureCommand({ rest, scan, format }: CommandContext
     const hasStructFinding = scan.findings.some(
       (f) => f.ruleId.startsWith('structure/') && SEV_RANK[f.severity] >= minRank,
     );
-    const hasDriftFinding = architecture.violations.some((v) => SEV_RANK[v.severity] >= minRank);
+    const hasDriftFinding = (Object.entries(architecture.violationCounts) as [Severity, number][])
+      .some(([severity, count]) => count > 0 && SEV_RANK[severity] >= minRank);
     if (hasStructFinding || hasDriftFinding) {
       return 1;
+    }
+    if (sv.verdict === 'NOT ASSESSED' || architecture.incompleteScopes.length > 0) {
+      const scopes = architecture.incompleteScopes.join(', ');
+      console.error('unshit structure: assessment incomplete' + (scopes ? ' (' + scopes + ')' : '') + '.');
+      return 3;
     }
   }
   return 0;

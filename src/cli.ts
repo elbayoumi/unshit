@@ -70,6 +70,14 @@ export async function main(argv: string[]): Promise<number> {
   const early = EARLY_HANDLERS[cmd];
   if (early) return early(rest);
 
+  if ((cmd === 'scan' || cmd === 'structure') && getFlag(rest, '--fail-on')) {
+    const threshold = getOpt(rest, '--fail-on');
+    if (threshold !== 'error' && threshold !== 'warn' && threshold !== 'info') {
+      console.error('Invalid --fail-on: expected error|warn|info.');
+      return 2;
+    }
+  }
+
   const rawFormat = getOpt(rest, '--format') ?? (getFlag(rest, '--json') ? 'json' : 'human');
   if (!VALID_FORMATS.has(rawFormat as OutputFormat)) {
     console.error(`Invalid --format: ${rawFormat}. Expected human|json|sarif|markdown.`);

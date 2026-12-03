@@ -10,6 +10,8 @@ export interface ImportEdge {
   spec?: string;
 }
 
+export interface ImportCoverageCounts { internalSpecs: number; resolved: number }
+
 export type ImportGraph = Map<string, string[]> & {
   nodes: string[];
   files: string[];
@@ -23,6 +25,8 @@ export type ImportGraph = Map<string, string[]> & {
   dependencies: Record<string, string[]>;
   dependents: Record<string, string[]>;
   stats: { internalSpecs: number; resolved: number; graphedFiles: number };
+  /** Counts keyed by the source file, including unresolved internal imports. */
+  coverageBySource: ReadonlyMap<string, ImportCoverageCounts>;
   /** Files with a resolved import of themselves; kept out of `edges` so reachability is unchanged. */
   selfLoops: string[];
   get(file: string): string[];
@@ -88,6 +92,7 @@ export interface GraphState {
   edgeDetails: Map<string, EdgeDetails>;
   internalSpecs: number;
   resolved: number;
+  coverageBySource: Map<string, ImportCoverageCounts>;
   tsconfigCache: Map<string, TsConfigInfo>;
   resolutionCaches: Map<string, ts.ModuleResolutionCache>;
   docusaurusSiteCache: Map<string, string | null>;
