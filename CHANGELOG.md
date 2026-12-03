@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-03
+
 ### Fixed
 - `structure` measures import coverage per monorepo package so unresolved imports in one package cannot hide a confirmed boundary finding in another. Strict `--fail-on` distinguishes incomplete analysis from success.
 - `i18n/no-inline-ternary` recognizes paired RTL placement classes in JSX without suppressing user-facing localized text.
@@ -272,7 +274,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 - npm package metadata.
 
-[Unreleased]: https://github.com/elbayoumi/unshit/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/elbayoumi/unshit/compare/v0.11.1...HEAD
+[0.11.1]: https://github.com/elbayoumi/unshit/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/elbayoumi/unshit/compare/v0.10.2...v0.11.0
 [0.10.2]: https://github.com/elbayoumi/unshit/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/elbayoumi/unshit/compare/v0.10.0...v0.10.1
