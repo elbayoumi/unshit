@@ -105,3 +105,10 @@ test('a lock left by a process that no longer exists is cleared; a live holder r
     assert.equal(await readFile(join(dir, '.unshit', 'lock'), 'utf8'), `${process.pid}\n`, 'a live holder keeps its lock');
   });
 });
+
+test('the agent gets a closed stdin, so one that reads it to the end does not hang', { timeout: 30_000 }, async () => {
+  await withRepo({ 'a.ts': ORIGINAL }, ['cat >/dev/null', ...FIX_ALL], async (dir) => {
+    const summary = await runSwarmFix(await scanOf(dir, 'true'), { apply: true });
+    assert.equal(summary.appliedCount, 1);
+  });
+});

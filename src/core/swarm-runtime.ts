@@ -122,6 +122,13 @@ export async function createWorktree(rootDir: string, wtPath: string, baseSha: s
   await symlinkNodeModules(rootDir, wtPath);
 }
 
+/** Agent CLIs read a piped stdin to EOF before working; leaving it open makes them wait until the timeout. */
+async function runWithClosedStdin(command: string, args: string[], cwd: string): Promise<void> {
+  const running = execFileAsync(command, args, { cwd, timeout: 180_000 });
+  running.child.stdin?.end();
+  await running;
+}
+
 export async function runAiRunner(
   config: ScanResult['config'],
   cwd: string,
@@ -139,12 +146,12 @@ export async function runAiRunner(
 
   try {
     if (config.aiRunner === 'claude') {
-      await execFileAsync('claude', ['-p', prompt, '--allowedTools', 'Edit', 'Read'], { cwd, timeout: 180_000 });
+      await runWithClosedStdin('claude', ['-p', prompt, '--allowedTools', 'Edit', 'Read'], cwd);
     } else {
       const args = ['run'];
       if (config.aiModel) args.push('-m', config.aiModel);
       args.push('--auto', prompt);
-      await execFileAsync('opencode', args, { cwd, timeout: 180_000 });
+      await runWithClosedStdin('opencode', args, cwd);
     }
     return true;
   } catch {
