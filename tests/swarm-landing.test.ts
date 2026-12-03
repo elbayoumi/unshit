@@ -30,7 +30,8 @@ async function withRepo(
     for (const args of [['init', '-q'], ['config', 'user.email', 't@e.com'], ['config', 'user.name', 'T'], ['add', '-A'], ['commit', '-qm', 'init']]) {
       await execFileAsync('git', args, { cwd: dir });
     }
-    await writeFile(join(binDir, 'opencode'), ['#!/bin/sh', ...agent, ''].join('\n'), 'utf8');
+    const script = agent[0]?.startsWith('#!') ? agent : ['#!/bin/sh', ...agent];
+    await writeFile(join(binDir, 'opencode'), [...script, ''].join('\n'), 'utf8');
     await chmod(join(binDir, 'opencode'), 0o755);
     process.env.PATH = `${binDir}${delimiter}${savedPath ?? ''}`;
     await fn(dir);
@@ -110,5 +111,27 @@ test('the agent gets a closed stdin, so one that reads it to the end does not ha
   await withRepo({ 'a.ts': ORIGINAL }, ['cat >/dev/null', ...FIX_ALL], async (dir) => {
     const summary = await runSwarmFix(await scanOf(dir, 'true'), { apply: true });
     assert.equal(summary.appliedCount, 1);
+  });
+});
+
+test('the agent is pointed at its worktree, not at the directory in the inherited PWD', async () => {
+  // Node, because /bin/sh would silently correct a stale PWD and hide the bug.
+  const agent = [
+    '#!/usr/bin/env node',
+    "const fs = require('fs'); const path = require('path');",
+    "const dir = process.argv[process.argv.indexOf('--dir') + 1];",
+    "if (path.resolve(dir) !== path.resolve(process.env.PWD)) process.exit(1);",
+    "fs.writeFileSync(path.join(process.env.PWD, 'a.ts'), 'const value: unknown = 1;\\nvoid value;\\n');",
+  ];
+  await withRepo({ 'a.ts': ORIGINAL }, agent, async (dir) => {
+    const savedPwd = process.env.PWD;
+    process.env.PWD = dir;
+    try {
+      const summary = await runSwarmFix(await scanOf(dir, 'true'), { apply: false });
+      assert.equal(summary.workers[0]?.status, 'ok');
+      assert.equal(await readFile(join(dir, 'a.ts'), 'utf8'), ORIGINAL, 'a dry run must not touch the project');
+    } finally {
+      process.env.PWD = savedPwd;
+    }
   });
 });

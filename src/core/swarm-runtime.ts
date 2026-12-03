@@ -124,7 +124,9 @@ export async function createWorktree(rootDir: string, wtPath: string, baseSha: s
 
 /** Agent CLIs read a piped stdin to EOF before working; leaving it open makes them wait until the timeout. */
 async function runWithClosedStdin(command: string, args: string[], cwd: string): Promise<void> {
-  const running = execFileAsync(command, args, { cwd, timeout: 180_000 });
+  // opencode takes its project directory from PWD, not from the process cwd; an inherited PWD
+  // would send its edits to the user's own tree instead of the worktree.
+  const running = execFileAsync(command, args, { cwd, env: { ...process.env, PWD: cwd }, timeout: 180_000 });
   running.child.stdin?.end();
   await running;
 }
@@ -148,7 +150,7 @@ export async function runAiRunner(
     if (config.aiRunner === 'claude') {
       await runWithClosedStdin('claude', ['-p', prompt, '--allowedTools', 'Edit', 'Read'], cwd);
     } else {
-      const args = ['run'];
+      const args = ['run', '--dir', cwd];
       if (config.aiModel) args.push('-m', config.aiModel);
       args.push('--auto', prompt);
       await runWithClosedStdin('opencode', args, cwd);
