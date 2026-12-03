@@ -15,6 +15,7 @@ const EARLY_HANDLERS: Record<string, EarlyHandler> = {
   }),
   note: async (rest) => (await import('./cli/notes.js')).runNoteCommand(rest),
   notes: async (rest) => (await import('./cli/notes.js')).runNotesCommand(rest),
+  skills: async (rest) => (await import('./cli/skills.js')).runSkillsCommand(rest),
   help: () => printHelp(),
   '--help': () => printHelp(),
   '-h': () => printHelp(),
@@ -51,7 +52,8 @@ function printHelp(): number {
     '  init [path]    Bootstrap config, baseline, and Claude Code PreToolUse hook (--force to overwrite, --auto to detect & validate unconfigured extensions)',
     '  hook [file]    Live AI Guardrail Hook (--stdin for Claude Code PreToolUse/PostToolUse, exits 2 on slop, --no-cache, --record-activity)',
     '  note <rule> "text"  Record a local false-positive / improvement / scope-gap note (--kind, --file) in .unshit/feedback.jsonl',
-    '  notes [path]   Summarize recorded notes as a markdown backlog grouped by rule (--json)',
+    '  notes [path]   Summarize recorded notes (--json, --report to preview GitHub issue, --submit [--yes] to open on elbayoumi/unshit, --enable-auto|--disable-auto)',
+    '  skills [path]  Audit & detox AI skills/roles (.agents/skills, .claude/skills, .claude/agents, AGENTS.md, opencode.json; --fix [--apply], --format human|json|markdown, --fail-on error|warn|info)',
     '  mcp            Start stdio MCP server (unshit_scan, unshit_score, unshit_guard)',
   ].join('\n'));
   return 0;
@@ -100,5 +102,31 @@ export async function main(argv: string[]): Promise<number> {
   const score = computeScore(scan.files, scan.findings);
 
   const handler = SCAN_HANDLERS[cmd]!;
-  return handler({ rest, targetDir, config, scan, score, format });
+  const exitCode = await handler({ rest, targetDir, config, scan, score, format });
+  if (format === 'human' && !noCache) {
+    const { checkFeedbackPrompt, setAutoNotesEnabled, shouldSuggestEnableAutoNotes } = await import('./core/feedback.js');
+    if (await shouldSuggestEnableAutoNotes(targetDir).catch(() => false)) {
+      if (process.stdin.isTTY && process.stdout.isTTY) {
+        const { createInterface } = await import('node:readline/promises');
+        const rl = createInterface({ input: process.stdin, output: process.stdout });
+        try {
+          const answer = await rl.question('Enable automatic local tool-note recording in .unshit/feedback.jsonl? (off by default) [y/N] ');
+          await setAutoNotesEnabled(targetDir, /^y(?:es)?$/i.test(answer.trim())).catch(() => {});
+        } finally {
+          rl.close();
+        }
+      } else {
+        console.error(
+          'unshit: Automatic local tool-note recording is off by default. Run `unshit notes --enable-auto` to turn it on.',
+        );
+      }
+    }
+    const prompt = await checkFeedbackPrompt(targetDir).catch(() => ({ suggest: false, unreportedCount: 0 }));
+    if (prompt.suggest) {
+      console.error(
+        `unshit: ${prompt.unreportedCount} local tool note(s) recorded in .unshit/feedback.jsonl. Run \`unshit notes --report\` to preview & optionally submit a GitHub issue to elbayoumi/unshit.`,
+      );
+    }
+  }
+  return exitCode;
 }
