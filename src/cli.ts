@@ -1,5 +1,5 @@
 import type { OutputFormat } from './core/reporters.js';
-import { getFlag, getOpt, getTargetPath, type CommandContext } from './cli/shared.js';
+import { getFlag, getOpt, getTargetPath, type CommandContext, type GuardScope } from './cli/shared.js';
 
 type EarlyHandler = (rest: string[]) => Promise<number> | number;
 type ScanHandler = (ctx: CommandContext) => Promise<number> | number;
@@ -46,7 +46,7 @@ function printHelp(): number {
     '  hotspots [path] Rank files by churn and finding density (--since 90.days, --top 10, --json, --no-cache)',
     '  structure [path] Diagnose project directory/module health (archetype, layout, cycles, boundary leaks, verdict, --fail-on error|warn|info, --no-cache)',
     '  pin [path]     Capture unshit.baseline.json characterization snapshot (--no-cache)',
-    '  guard [path]   Fail CI/pre-commit on regressions (--changed [baseRef] for diff-only PRs, --lines for changed-line scope, --no-cache)',
+    '  guard [path]   Fail CI/pre-commit on regressions (--changed [--base <ref>] for diff-only PRs, --lines for changed-line scope, --no-cache)',
     '  pr [path]      PR review: report findings introduced on branch changes vs base (--base <ref>, --format human|markdown|json)',
     '  fix [path]     Dry-run by default; pass --apply for deterministic fixes (+ --ai for OpenCode/Claude; --swarm for parallel worktree AI fixer; --abort to clean stale worktrees, --no-cache)',
     '  init [path]    Bootstrap config, baseline, and Claude Code PreToolUse hook (--force to overwrite, --auto to detect & validate unconfigured extensions)',
@@ -85,7 +85,24 @@ export async function main(argv: string[]): Promise<number> {
   }
   const format = rawFormat as OutputFormat;
   const noCache = getFlag(rest, '--no-cache');
-  const targetDir = getTargetPath(rest);
+  let guardScope: GuardScope | undefined;
+  if (cmd === 'guard') {
+    const { parseGuardOptions, prepareGuardScope } = await import('./cli/guard.js');
+    let options: ReturnType<typeof parseGuardOptions>;
+    try {
+      options = parseGuardOptions(rest);
+    } catch (err) {
+      console.error('unshit guard: ' + (err instanceof Error ? err.message : String(err)));
+      return 2;
+    }
+    try {
+      guardScope = await prepareGuardScope(options);
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : String(err));
+      return 3;
+    }
+  }
+  const targetDir = guardScope?.targetDir ?? getTargetPath(rest);
   const { loadConfig } = await import('./config.js');
   const config = await loadConfig(targetDir);
 
@@ -93,24 +110,14 @@ export async function main(argv: string[]): Promise<number> {
 
   const deep = cmd === 'scan' && getFlag(rest, '--deep');
   const allowPlugins = getFlag(rest, '--allow-plugins');
-  let onlyFiles: Set<string> | undefined;
-  if (cmd === 'guard' && getFlag(rest, '--changed')) {
-    const baseRef = getOpt(rest, '--base') ?? 'HEAD';
-    const { getChangedFiles } = await import('./core/changed-files.js');
-    try {
-      onlyFiles = await getChangedFiles(targetDir, baseRef);
-    } catch (err) {
-      console.error(err instanceof Error ? err.message : String(err));
-      return 3;
-    }
-  }
+  const onlyFiles = guardScope?.changedFiles;
   const { runScan } = await import('./core/scanner.js');
   const scan = await runScan(targetDir, config, [], { noCache, deep, onlyFiles, allowPlugins });
   const { computeScore } = await import('./core/scorer.js');
   const score = computeScore(scan.files, scan.findings);
 
   const handler = SCAN_HANDLERS[cmd]!;
-  const exitCode = await handler({ rest, targetDir, config, scan, score, format });
+  const exitCode = await handler({ rest, targetDir, config, scan, score, format, guardScope });
   if (format === 'human' && !noCache) {
     const { checkFeedbackPrompt, setAutoNotesEnabled, shouldSuggestEnableAutoNotes } = await import('./core/feedback.js');
     if (await shouldSuggestEnableAutoNotes(targetDir).catch(() => false)) {

@@ -158,3 +158,67 @@ test('guard --lines reports a Git patch read failure as an incomplete check', as
     assert.doesNotMatch(res.stdout, /PASS/);
   });
 });
+
+test('guard compares committed changes to the same base with canonical and explicit-path legacy syntax', async () => {
+  await withTempDir(async (dir) => {
+    await initRepo(dir);
+    const file = join(dir, 'index.ts');
+    await writeFile(file, 'export const item = 1;\n');
+    await git(dir, ['add', '.']);
+    await git(dir, ['commit', '-qm', 'base']);
+    await git(dir, ['branch', 'comparison']);
+    await writeFile(file, 'export const item: any = 1;\n');
+    await git(dir, ['commit', '-qam', 'introduce finding']);
+
+    const canonical = await guardExit(['.', '--changed', '--base', 'comparison'], dir);
+    const legacy = await guardExit(['.', '--changed', 'comparison'], dir);
+    assert.equal(canonical.code, 1);
+    assert.match(canonical.stderr, /ts\/no-explicit-any/);
+    assert.deepEqual(legacy, canonical);
+
+    // No base: use HEAD and retain compatibility for targets after flags.
+    const current = await guardExit(['--changed', '.'], dir);
+    assert.equal(current.code, 0);
+    assert.match(current.stdout, /changed: 0 files/);
+  });
+});
+
+test('guard rejects malformed or conflicting scope options before scanning', async () => {
+  await withTempDir(async (dir) => {
+    await writeFile(join(dir, 'unshit.config.json'), 'corrupt JSON\n');
+    const cases: Array<[string[], RegExp]> = [
+      [['.', '--changed', '--base'], /--base requires a value/],
+      [['.', '--changed', '--base', ''], /--base requires a value/],
+      [['.', '--lines'], /require --changed/],
+      [['.', '--base', 'HEAD'], /require --changed/],
+      [['.', '--changed', '--base', 'HEAD', '--base', 'HEAD'], /must not be repeated/],
+      [['.', '--changed', 'main', '--base', 'HEAD'], /not both/],
+      [['.', '--changed', '--lines', 'main'], /one target path/],
+      [['.', '--changed', '--lines-only'], /unknown argument/],
+    ];
+    for (const [args, reason] of cases) {
+      const result = await guardExit(args, dir);
+      assert.equal(result.code, 2, args.join(' '));
+      assert.match(result.stderr, reason);
+      assert.equal(result.stdout, '');
+    }
+  });
+});
+
+test('guard line scope preserves a real b/ path despite repository diff.noPrefix', async () => {
+  await withTempDir(async (dir) => {
+    await initRepo(dir);
+    await git(dir, ['config', 'diff.noprefix', 'true']);
+    await mkdir(join(dir, 'b'));
+    const file = join(dir, 'b', 'index.ts');
+    await writeFile(file, 'export const item = 1;\n');
+    await git(dir, ['add', '.']);
+    await git(dir, ['commit', '-qm', 'base']);
+    await writeFile(file, 'export const item: any = 1;\n');
+
+    assert.deepEqual((await getChangedLineRanges(dir)).get('b/index.ts'), [{ start: 1, end: 1 }]);
+    const result = await guardExit(['.', '--changed', '--lines'], dir);
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /ts\/no-explicit-any\] b\/index\.ts:1/);
+  });
+});

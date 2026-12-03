@@ -193,6 +193,12 @@ Add `--record-activity` to the hook invocation to opt in to a local JSONL log at
 
 ### GitHub Actions (`unshit guard`)
 
+For changed lines only, use `unshit guard . --changed --base origin/main --lines`.
+Omit `--base` to compare against `HEAD`. The legacy
+`unshit guard . --changed origin/main` form is accepted when the target
+path comes first. A bad invocation exits 2; an unreadable Git scope exits 3
+instead of passing.
+
 ```yaml
 name: Codebase Detox Guard
 on: [pull_request]
