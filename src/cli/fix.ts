@@ -55,6 +55,14 @@ async function runFixCommand(scan: ScanResult, rest: string[], apply: boolean, a
   console.log(
     `unshit fix (${summary.dryRun ? 'dry-run' : 'applied'}): ${summary.deterministicPatches.length} deterministic patches (${summary.appliedCount} applied), deletions: ${summary.deletions.length} (${summary.deletedCount} deleted), skipped: ${summary.skipped.length}, AI attempted: ${summary.aiAttempted.length}, reverted: ${summary.aiReverted.length}, passes: ${summary.passes}`,
   );
+  if (summary.aiReverted.length > 0 && !getFlag(rest, '--no-cache')) {
+    const { recordAutoFeedback } = await import('../core/feedback.js');
+    await recordAutoFeedback(scan.rootDir, {
+      kind: 'improvement',
+      rule: 'fix/ai-revert',
+      note: `AI fix reverted ${summary.aiReverted.length} of ${summary.aiAttempted.length} attempted file(s).`,
+    });
+  }
   return summary.aiReverted.length > 0 ? 1 : 0;
 }
 

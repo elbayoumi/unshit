@@ -1,6 +1,9 @@
 import type { Severity } from '../contracts.js';
+import { assessArchitecture, type ArchitectureAssessment } from '../core/architecture-contract.js';
+import { recordAutoFeedback } from '../core/feedback.js';
+import { buildImportGraph } from '../core/import-graph.js';
 import type { ScanResult } from '../core/scanner.js';
-import { SEV_RANK, getOpt, type CommandContext } from './shared.js';
+import { SEV_RANK, getFlag, getOpt, type CommandContext } from './shared.js';
 
 export async function getStructureVerdict(
   scan: ScanResult,
@@ -20,25 +23,67 @@ export async function runStructureCommand({ rest, scan, format }: CommandContext
   }
   const failOn = failOnRaw as Severity | undefined;
   const sv = await getStructureVerdict(scan);
+  const graph = buildImportGraph({ rootDir: scan.rootDir, config: scan.config, files: scan.files, manifests: scan.manifests });
+  const architecture: ArchitectureAssessment = await assessArchitecture(
+    scan.rootDir,
+    scan.files,
+    graph,
+    sv.graph.resolvedRatio,
+    scan.manifests,
+  );
+
   if (format === 'json') {
-    console.log(JSON.stringify(sv, null, 2));
+    console.log(JSON.stringify({ ...sv, architecture }, null, 2));
   } else {
     console.log(`Archetype  ${sv.archetype} · ${sv.layout}`);
+    if (architecture.packages && architecture.packages.length > 0) {
+      const distinct = new Set(architecture.packages.map((p) => p.preset));
+      const patternLabel = distinct.size === 1
+        ? `${architecture.family} (${architecture.preset}) across ${architecture.packages.length} packages`
+        : `per-package (${architecture.packages.length} packages; dominant: ${architecture.family} / ${architecture.preset})`;
+      console.log(`Pattern    ${patternLabel}`);
+      for (const pkg of architecture.packages) {
+        const docNote = pkg.docStatus !== 'missing' ? ` · doc ${pkg.docStatus}` : '';
+        console.log(`  - ${pkg.package}: ${pkg.family} (${pkg.preset}) · ${pkg.fileCount} files · drift ${pkg.driftCount}${docNote}`);
+      }
+    } else {
+      console.log(`Pattern    ${architecture.family} (${architecture.preset})`);
+    }
+    console.log(`Arch doc   ${architecture.docStatus}${architecture.docPath ? ` (${architecture.docPath})` : ''}`);
     console.log(`Graph      ${sv.graph.graphedFiles}/${sv.graph.totalCodeFiles} code files graphed (${Math.round(sv.graph.resolvedRatio * 100)}% internal imports resolved)`);
     console.log(`Verdict    ${sv.verdict}${sv.reason ? ` — ${sv.reason}` : ''}`);
     console.log(`  Cycles          ${sv.metrics.cycles} (largest: ${sv.metrics.largestCycle} files)`);
     console.log(`  Boundary leaks  ${sv.metrics.boundaryLeaks}`);
+    console.log(`  Rank/Doc drift  ${architecture.driftCount}`);
     console.log(`  Largest flat    ${sv.metrics.largestFlatDir} files [metric only]`);
+    if (architecture.violations.length > 0) {
+      console.log('Drift samples');
+      architecture.violations.slice(0, 5).forEach((v) => {
+        console.log(`  [${v.severity.toUpperCase()}] ${v.fromFile} -> ${v.toFile} (${v.reason})`);
+      });
+    }
+    if (architecture.advice) {
+      console.log(`Advice     ${architecture.advice}`);
+    }
     if (sv.topFixes.length > 0) {
       console.log('Top fixes');
       sv.topFixes.slice(0, 3).forEach((fix, idx) => console.log(`  ${idx + 1}. ${fix}`));
     }
   }
+  if (sv.verdict === 'NOT ASSESSED' && sv.reason && sv.graph.totalCodeFiles > 0 && !getFlag(rest, '--no-cache')) {
+    await recordAutoFeedback(scan.rootDir, {
+      kind: 'scope-gap',
+      rule: 'structure/graph',
+      note: `Structure assessment withheld (NOT ASSESSED, archetype=${sv.archetype}): ${sv.reason}`,
+    });
+  }
   if (failOn) {
     const minRank = SEV_RANK[failOn];
-    if (scan.findings.some(
+    const hasStructFinding = scan.findings.some(
       (f) => f.ruleId.startsWith('structure/') && SEV_RANK[f.severity] >= minRank,
-    )) {
+    );
+    const hasDriftFinding = architecture.violations.some((v) => SEV_RANK[v.severity] >= minRank);
+    if (hasStructFinding || hasDriftFinding) {
       return 1;
     }
   }
