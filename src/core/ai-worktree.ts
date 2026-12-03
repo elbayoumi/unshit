@@ -6,6 +6,7 @@ import {
   changedSince,
   escapedMessage,
   snapshotTree,
+  worktreeRoot,
   cleanupWorktrees,
   countLines,
   createWorktree,
@@ -76,7 +77,7 @@ async function runOneFile(
   index: number,
 ): Promise<void> {
   const { rootDir, runId, baseSha, config, outcome } = state;
-  const wtPath = join(rootDir, '.unshit', 'wt', `${runId}-${index}`);
+  const wtPath = join(worktreeRoot(rootDir), `${runId}-${index}`);
   try {
     await createWorktree(rootDir, wtPath, baseSha);
     const before = await snapshotTree(rootDir);

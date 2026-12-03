@@ -7,6 +7,7 @@ import {
   changedSince,
   escapedMessage,
   snapshotTree,
+  worktreeRoot,
   cleanupWorktrees,
   countLines,
   createWorktree,
@@ -47,7 +48,7 @@ async function runSwarmWorker(
   index: number,
 ): Promise<SwarmWorkerResult> {
   const { rootDir, runId, baseSha, config, maxDiffLines, patches, worktrees } = state;
-  const wtPath = join(rootDir, '.unshit', 'wt', `${runId}-${index}`);
+  const wtPath = join(worktreeRoot(rootDir), `${runId}-${index}`);
   const result: SwarmWorkerResult = {
     index,
     relPath,
@@ -164,7 +165,7 @@ async function applyApprovedPatches(
   const nonEmptyGated = gated.filter((rp) => (patches.get(rp) ?? '').trim() !== '');
   if (nonEmptyGated.length === 0) return [];
 
-  const stagingPath = join(rootDir, '.unshit', 'wt', `${runId}-staging`);
+  const stagingPath = join(worktreeRoot(rootDir), `${runId}-staging`);
   await createWorktree(rootDir, stagingPath, baseSha);
   worktrees.push(stagingPath);
 

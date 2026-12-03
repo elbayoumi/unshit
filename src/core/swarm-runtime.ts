@@ -1,7 +1,8 @@
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { access, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import type { Finding } from '../contracts.js';
 import type { ScanResult } from './scanner.js';
@@ -114,10 +115,26 @@ async function symlinkNodeModules(rootDir: string, wtPath: string): Promise<void
   }
 }
 
+/**
+ * Where agent worktrees live: a per-user cache directory keyed by the project path. Outside the
+ * project, so an agent cannot reach your files by walking up or trimming its own directory. It is
+ * not a sandbox: the worktree's `.git` file still names the repository.
+ */
+export function worktreeRoot(rootDir: string): string {
+  const cache = process.env.XDG_CACHE_HOME || join(homedir(), '.cache');
+  return join(cache, 'unshit', 'wt', sha256(resolve(rootDir)).slice(0, 16));
+}
+
+/** Current location first, then `.unshit/wt`, where releases up to 0.10.2 put them. */
+function worktreeDirs(rootDir: string): string[] {
+  return [worktreeRoot(rootDir), join(rootDir, '.unshit', 'wt')];
+}
+
 /** Create a clean detached worktree at `wtPath`, with node_modules linked when available. */
 export async function createWorktree(rootDir: string, wtPath: string, baseSha: string): Promise<void> {
   await rm(wtPath, { recursive: true, force: true }).catch(() => {});
   await git(['worktree', 'remove', '--force', wtPath], rootDir).catch(() => {});
+  await mkdir(dirname(wtPath), { recursive: true, mode: 0o700 });
   await git(['worktree', 'add', '--detach', wtPath, baseSha], rootDir);
   await symlinkNodeModules(rootDir, wtPath);
 }
@@ -188,29 +205,21 @@ export async function runAiRunner(
   }
 }
 
-export async function cleanupWorktrees(rootDir: string): Promise<void> {
-  const wtDir = join(rootDir, '.unshit', 'wt');
-  let entries: string[] = [];
-  try {
-    entries = await readdir(wtDir);
-  } catch {
-    /* no dir */
-  }
-  for (const name of entries) {
-    const p = join(wtDir, name);
-    try {
-      await execFileAsync('git', ['worktree', 'remove', '--force', p], { cwd: rootDir, timeout: 120_000 });
-    } catch {
-      /* ignore */
+/** Remove every agent worktree of this project and return how many there were. */
+export async function cleanupWorktrees(rootDir: string): Promise<number> {
+  let removed = 0;
+  for (const wtDir of worktreeDirs(rootDir)) {
+    const entries = await readdir(wtDir).catch(() => [] as string[]);
+    for (const name of entries) {
+      const p = join(wtDir, name);
+      await git(['worktree', 'remove', '--force', p], rootDir).catch(() => {});
+      await rm(p, { recursive: true, force: true }).catch(() => {});
+      removed += 1;
     }
-    await rm(p, { recursive: true, force: true }).catch(() => {});
+    await rm(wtDir, { recursive: true, force: true }).catch(() => {});
   }
-  await rm(wtDir, { recursive: true, force: true }).catch(() => {});
-  try {
-    await execFileAsync('git', ['worktree', 'prune'], { cwd: rootDir, timeout: 120_000 });
-  } catch {
-    /* ignore */
-  }
+  await git(['worktree', 'prune'], rootDir).catch(() => {});
+  return removed;
 }
 
 export async function fillPatchHash(
@@ -230,30 +239,7 @@ export async function fillPatchHash(
 }
 
 export async function abortSwarmFix(rootDir: string): Promise<number> {
-  const wtDir = join(rootDir, '.unshit', 'wt');
-  let removed = 0;
-  let entries: string[] = [];
-  try {
-    entries = await readdir(wtDir);
-  } catch {
-    /* no dir */
-  }
-  for (const name of entries) {
-    const p = join(wtDir, name);
-    try {
-      await execFileAsync('git', ['worktree', 'remove', '--force', p], { cwd: rootDir, timeout: 120_000 });
-    } catch {
-      /* ignore */
-    }
-    await rm(p, { recursive: true, force: true }).catch(() => {});
-    removed += 1;
-  }
-  await rm(wtDir, { recursive: true, force: true }).catch(() => {});
-  try {
-    await execFileAsync('git', ['worktree', 'prune'], { cwd: rootDir, timeout: 120_000 });
-  } catch {
-    /* ignore */
-  }
+  const removed = await cleanupWorktrees(rootDir);
   await rm(join(rootDir, '.unshit', 'lock'), { force: true }).catch(() => {});
   return removed;
 }

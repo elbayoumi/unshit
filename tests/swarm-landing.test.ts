@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
@@ -9,6 +9,7 @@ import { DEFAULT_CONFIG } from '../src/config.js';
 import { runFix } from '../src/core/fixer.js';
 import { runScan } from '../src/core/scanner.js';
 import { runSwarmFix } from '../src/core/swarm-fixer.js';
+import { abortSwarmFix, createWorktree, worktreeRoot } from '../src/core/swarm-runtime.js';
 
 const execFileAsync = promisify(execFile);
 const ORIGINAL = 'const value: any = 1;\nvoid value;\n';
@@ -138,8 +139,8 @@ test('the agent is pointed at its worktree, not at the directory in the inherite
 
 test('an agent that edits the project through an absolute path is reported and nothing is landed', async () => {
   await withRepo({ 'a.ts': ORIGINAL, 'b.ts': ORIGINAL }, ['exit 0'], async (dir) => {
-    // The agent runs in <dir>/.unshit/wt/<id>; three levels up is the user's tree. It then "fails".
-    const agent = ["#!/bin/sh", "printf 'const stray = 1;\\n' > ../../../stray.ts", 'exit 1'].join('\n');
+    // The agent writes to the user's tree by its absolute path, then "fails".
+    const agent = ["#!/bin/sh", `printf 'const stray = 1;\\n' > '${dir}/stray.ts'`, 'exit 1'].join('\n');
     const bin = (process.env.PATH ?? '').split(delimiter)[0]!;
     await writeFile(join(bin, 'opencode'), `${agent}\n`, 'utf8');
     await assert.rejects(runSwarmFix(await scanOf(dir, 'true'), { apply: true }), /changed while the AI agent was running: stray\.ts/);
@@ -147,5 +148,26 @@ test('an agent that edits the project through an absolute path is reported and n
     const result = await runFix(await scanOf(dir, 'true'), { apply: true, ai: true });
     assert.match(JSON.stringify(result), /changed while the AI agent was running: stray\.ts/);
     assert.equal(await readFile(join(dir, 'b.ts'), 'utf8'), ORIGINAL);
+  });
+});
+
+test('agent worktrees live outside the project and --abort finds them there', async () => {
+  await withRepo({ 'a.ts': ORIGINAL }, ['pwd > "$UNSHIT_TEST_CWD"', 'exit 1'], async (dir) => {
+    const seen = join(dir, '..', `${Date.now()}-agent-cwd`);
+    process.env.UNSHIT_TEST_CWD = seen;
+    try {
+      await runSwarmFix(await scanOf(dir, 'true'), { apply: false });
+      const cwd = (await readFile(seen, 'utf8')).trim();
+      assert.ok(cwd.startsWith(await realpath(worktreeRoot(dir)).catch(() => worktreeRoot(dir))), cwd);
+      assert.ok(!cwd.startsWith(await realpath(dir)), cwd);
+
+      await createWorktree(dir, join(worktreeRoot(dir), 'left-behind'), 'HEAD');
+      assert.equal(await abortSwarmFix(dir), 1);
+      const { stdout } = await execFileAsync('git', ['worktree', 'list'], { cwd: dir });
+      assert.equal(stdout.trim().split('\n').length, 1);
+    } finally {
+      delete process.env.UNSHIT_TEST_CWD;
+      await rm(seen, { force: true });
+    }
   });
 });

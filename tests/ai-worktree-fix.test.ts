@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { access, chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { basename, delimiter, join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
 import { DEFAULT_CONFIG } from '../src/config.js';
@@ -108,7 +108,8 @@ test('fix --ai lands a verified patch from an isolated worktree and cleans up', 
     assert.equal(await readFile(join(dir, 'target.ts'), 'utf8'), FIXED);
     const ranIn = (await readFile(markerPath, 'utf8')).trim();
     assert.notEqual(ranIn, dir);
-    assert.match(ranIn, /\.unshit\/wt\//);
+    assert.match(ranIn, /unshit\/wt\//);
+    assert.ok(!ranIn.includes(basename(dir)), 'the agent must run outside the project');
     const { stdout } = await execFileAsync('git', ['worktree', 'list', '--porcelain'], { cwd: dir });
     assert.equal(stdout.split(/\r?\n/).filter((l) => l.startsWith('worktree ')).length, 1);
   });
