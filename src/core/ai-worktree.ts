@@ -3,6 +3,9 @@ import type { Finding } from '../contracts.js';
 import type { ScanResult } from './scanner.js';
 import {
   acquireFixLock,
+  changedSince,
+  escapedMessage,
+  snapshotTree,
   cleanupWorktrees,
   countLines,
   createWorktree,
@@ -27,6 +30,7 @@ interface AiRunState {
   baseSha: string;
   config: ScanResult['config'];
   outcome: AiFixOutcome;
+  escaped?: boolean;
 }
 
 const AI_MAX_DIFF_LINES = 300;
@@ -75,7 +79,15 @@ async function runOneFile(
   const wtPath = join(rootDir, '.unshit', 'wt', `${runId}-${index}`);
   try {
     await createWorktree(rootDir, wtPath, baseSha);
+    const before = await snapshotTree(rootDir);
     const aiOk = await runAiRunner(config, wtPath, relPath, findings);
+    const escaped = await changedSince(rootDir, before);
+    if (escaped.length > 0) {
+      state.escaped = true;
+      outcome.reverted.push(relPath);
+      outcome.messages.push(escapedMessage(escaped));
+      return;
+    }
     if (!aiOk) {
       outcome.reverted.push(relPath);
       return;
@@ -163,6 +175,7 @@ export async function runAiFixesInWorktrees(
       for (const [index, [relPath, findings]] of entries.entries()) {
         outcome.attempted.push(relPath);
         await runOneFile(state, relPath, findings, index);
+        if (state.escaped) break;
       }
     } finally {
       await cleanupWorktrees(scan.rootDir);

@@ -135,3 +135,17 @@ test('the agent is pointed at its worktree, not at the directory in the inherite
     }
   });
 });
+
+test('an agent that edits the project through an absolute path is reported and nothing is landed', async () => {
+  await withRepo({ 'a.ts': ORIGINAL, 'b.ts': ORIGINAL }, ['exit 0'], async (dir) => {
+    // The agent runs in <dir>/.unshit/wt/<id>; three levels up is the user's tree. It then "fails".
+    const agent = ["#!/bin/sh", "printf 'const stray = 1;\\n' > ../../../stray.ts", 'exit 1'].join('\n');
+    const bin = (process.env.PATH ?? '').split(delimiter)[0]!;
+    await writeFile(join(bin, 'opencode'), `${agent}\n`, 'utf8');
+    await assert.rejects(runSwarmFix(await scanOf(dir, 'true'), { apply: true }), /changed while the AI agent was running: stray\.ts/);
+    await rm(join(dir, 'stray.ts'));
+    const result = await runFix(await scanOf(dir, 'true'), { apply: true, ai: true });
+    assert.match(JSON.stringify(result), /changed while the AI agent was running: stray\.ts/);
+    assert.equal(await readFile(join(dir, 'b.ts'), 'utf8'), ORIGINAL);
+  });
+});

@@ -131,6 +131,33 @@ async function runWithClosedStdin(command: string, args: string[], cwd: string):
   await running;
 }
 
+/** Content hash of every path git reports as changed or untracked, outside `.unshit/`. */
+export async function snapshotTree(rootDir: string): Promise<Map<string, string>> {
+  const { stdout: top } = await git(['rev-parse', '--show-toplevel'], rootDir);
+  const { stdout } = await git(['status', '--porcelain', '-z', '--no-renames', '--untracked-files=all'], rootDir);
+  const entries = new Map<string, string>();
+  for (const record of stdout.split('\0')) {
+    const path = record.slice(3);
+    if (!path || path.split('/').includes('.unshit')) continue;
+    const content = await readFile(join(top.trim(), path)).catch(() => null);
+    entries.set(path, `${record.slice(0, 2)}:${content ? createHash('sha256').update(content).digest('hex') : 'gone'}`);
+  }
+  return entries;
+}
+
+/**
+ * Paths that changed in the user's tree since `before`. The agent runs with auto-approval and is
+ * not sandboxed: it can leave its worktree through an absolute path.
+ */
+export async function changedSince(rootDir: string, before: Map<string, string>): Promise<string[]> {
+  const after = await snapshotTree(rootDir);
+  return [...new Set([...before.keys(), ...after.keys()])].filter((p) => before.get(p) !== after.get(p)).sort();
+}
+
+export function escapedMessage(paths: string[]): string {
+  return `Files in your tree changed while the AI agent was running: ${paths.join(', ')}. Nothing more was landed. The agent may have edited outside its worktree; review these files with git diff and git status.`;
+}
+
 export async function runAiRunner(
   config: ScanResult['config'],
   cwd: string,

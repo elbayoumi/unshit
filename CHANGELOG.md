@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Fixed
+- `fix --ai` and `fix --swarm` stop and name the files when your tree changes while the agent is running. The agent is auto-approved and not sandboxed, so it can edit outside its worktree through an absolute path; unshit does not revert those edits.
 - `fix --ai` and `fix --swarm` with opencode keep the agent inside its worktree. opencode takes its project directory from `PWD`, which was inherited from your shell, so it could edit your own files even during a dry run.
 - `fix --ai` and `fix --swarm` close the agent's stdin. `opencode run` reads a piped stdin to the end before working, so every attempt hung until the 180 s timeout and was reverted.
 - `fix --swarm --apply` now really lands the verified patches. It diffed the staging worktree against the index, which `git apply --3way` had already updated, so it saw an empty diff and reported files as applied while changing nothing.

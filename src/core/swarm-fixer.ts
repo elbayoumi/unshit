@@ -4,6 +4,9 @@ import type { Finding } from '../contracts.js';
 import type { ScanResult } from './scanner.js';
 import {
   acquireFixLock,
+  changedSince,
+  escapedMessage,
+  snapshotTree,
   cleanupWorktrees,
   countLines,
   createWorktree,
@@ -222,6 +225,8 @@ export async function runSwarmFix(scan: ScanResult, opts: SwarmOpts): Promise<Sw
     }
     const relPaths = [...aiByFile.keys()].sort().slice(0, maxFiles);
 
+    const before = await snapshotTree(rootDir);
+
     // Run workers with concurrency limit.
     const items = relPaths.map((rp, i) => ({ rp, findings: aiByFile.get(rp) ?? [], i }));
     workerResults = new Array(items.length);
@@ -236,6 +241,9 @@ export async function runSwarmFix(scan: ScanResult, opts: SwarmOpts): Promise<Sw
     }
     const runners = Array.from({ length: Math.min(concurrency, items.length) }, () => runner());
     await Promise.all(runners);
+
+    const escaped = await changedSince(rootDir, before);
+    if (escaped.length > 0) throw new Error(escapedMessage(escaped));
 
     // Apply phase.
     const applied = opts.apply ? await applyApprovedPatches(state, workerResults) : [];
