@@ -5,6 +5,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Fixed
+- `structure` measures import coverage per monorepo package so unresolved imports in one package cannot hide a confirmed boundary finding in another. Strict `--fail-on` distinguishes incomplete analysis from success.
+- `i18n/no-inline-ternary` recognizes paired RTL placement classes in JSX without suppressing user-facing localized text.
+- `scan` and `structure` reject invalid or missing `--fail-on` values before scanning.
+- `guard --changed` honors its comparison base, rejects invalid scopes, and correctly scopes changed lines even with Git's no-prefix diff configuration.
+
 ## [0.11.0] - 2026-12-03
 
 ### Added

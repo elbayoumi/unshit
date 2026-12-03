@@ -19,6 +19,9 @@ const DIFF_ARGS = [
   '--no-ext-diff',
   '--relative',
   '--no-renames',
+  // Stable headers even when users configure diff.noPrefix or diff.mnemonicPrefix.
+  '--src-prefix=a/',
+  '--dst-prefix=b/',
 ];
 
 /** When running from a subdirectory, git status paths are relative to the repo root. */

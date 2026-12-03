@@ -1,11 +1,25 @@
 import { resolve } from 'node:path';
 import type { ScoreBreakdown, Severity, UnshitConfig } from '../contracts.js';
 import type { OutputFormat } from '../core/reporters.js';
+import type { LineRange } from '../core/changed-files.js';
 import type { ScanResult } from '../core/scanner.js';
 
 export const SEV_RANK: Record<Severity, number> = { info: 1, warn: 2, error: 3 };
 
+export interface GuardOptions {
+  targetDir: string;
+  changed: boolean;
+  lines: boolean;
+  baseRef: string;
+}
+
+export interface GuardScope extends GuardOptions {
+  changedFiles?: Set<string>;
+  changedLineRanges?: Map<string, LineRange[]>;
+}
+
 export interface CommandContext {
+  guardScope?: GuardScope;
   rest: string[];
   targetDir: string;
   config: UnshitConfig;

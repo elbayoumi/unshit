@@ -29,6 +29,12 @@ export interface ParsedArchContract {
   deny?: Array<[string, string]>;
 }
 
+export interface ArchitectureCoverage {
+  internalSpecs: number;
+  resolved: number;
+  resolvedRatio: number;
+}
+
 export interface PackageArchitectureAssessment {
   package: string;
   family: StructuralFamily;
@@ -36,6 +42,7 @@ export interface PackageArchitectureAssessment {
   docStatus: ArchDocStatus;
   docPath?: string;
   fileCount: number;
+  coverage: ArchitectureCoverage;
   driftCount: number;
   violations: ArchDriftViolation[];
 }
@@ -48,6 +55,9 @@ export interface ArchitectureAssessment {
   driftCount: number;
   violations: ArchDriftViolation[];
   packages?: PackageArchitectureAssessment[];
+  coverage: ArchitectureCoverage;
+  incompleteScopes: string[];
+  violationCounts: Record<Severity, number>;
   advice?: string;
 }
 
@@ -343,6 +353,26 @@ function ranksForAssessment(
   return inferredRanks;
 }
 
+const MIN_RESOLVED_RATIO = 0.8;
+
+function coverageFor(files: FileEntry[], graph: ImportGraph): ArchitectureCoverage {
+  let internalSpecs = 0;
+  let resolved = 0;
+  for (const file of files) {
+    const counts = graph.coverageBySource.get(file.relPath);
+    if (!counts) continue;
+    internalSpecs += counts.internalSpecs;
+    resolved += counts.resolved;
+  }
+  return { internalSpecs, resolved, resolvedRatio: internalSpecs ? resolved / internalSpecs : 1 };
+}
+
+function countViolations(violations: ArchDriftViolation[]): Record<Severity, number> {
+  const counts = { error: 0, warn: 0, info: 0 };
+  for (const violation of violations) counts[violation.severity]++;
+  return counts;
+}
+
 function assessGroup(
   files: FileEntry[],
   edges: ImportGraph['edges'],
@@ -366,7 +396,7 @@ function assessGroup(
   const hasExplicitContract = effectiveDoc.status === 'contract'
     && Boolean(effectiveDoc.contract?.ranks || effectiveDoc.contract?.deny);
   const driftSeverity: Severity = hasExplicitContract ? 'error' : 'info';
-  const canAssessEdges = resolvedRatio >= 0.8 && Object.keys(effectiveRanks).length > 0;
+  const canAssessEdges = resolvedRatio >= MIN_RESOLVED_RATIO && Object.keys(effectiveRanks).length > 0;
   const violations = canAssessEdges
     ? evaluateRankDag(graph, effectiveRanks, driftSeverity, effectiveDoc.contract, { edges, packagePrefix: pkg })
     : [];
@@ -410,6 +440,8 @@ export async function assessArchitecture(
   manifests?: string[],
 ): Promise<ArchitectureAssessment> {
   const rootDoc = await inspectArchitectureDoc(rootDir);
+  const coverage = { internalSpecs: graph.stats.internalSpecs, resolved: graph.stats.resolved, resolvedRatio };
+  const incompleteScopes: string[] = [];
   const subpackages = discoverSubpackages(rootDir, files, manifests);
   const descSubpackages = [...subpackages].sort((a, b) => b.length - a.length || a.localeCompare(b));
 
@@ -431,7 +463,13 @@ export async function assessArchitecture(
     const onlyPkg = subpackages.length === 1 ? subpackages[0] : undefined;
     const localDoc = onlyPkg ? await inspectArchitectureDoc(join(rootDir, onlyPkg)) : rootDoc;
     const result = assessGroup(files, graph.edges, graph, resolvedRatio, rootDoc, localDoc, onlyPkg);
+    if (resolvedRatio < MIN_RESOLVED_RATIO || result.effectiveDoc.status === 'invalid-contract') {
+      incompleteScopes.push(onlyPkg ?? '.');
+    }
     return {
+      coverage,
+      incompleteScopes,
+      violationCounts: countViolations(result.violations),
       family: result.inferred.family,
       preset: result.inferred.preset,
       docStatus: result.effectiveDoc.status,
@@ -454,7 +492,11 @@ export async function assessArchitecture(
       (edge) => ownerPackageOf(edge.from, descSubpackages) === pkg && ownerPackageOf(edge.to, descSubpackages) === pkg,
     );
     const localDoc = await inspectArchitectureDoc(join(rootDir, pkg));
-    const res = assessGroup(pkgFiles, pkgEdges, graph, resolvedRatio, rootDoc, localDoc, pkg);
+    const packageCoverage = coverageFor(pkgFiles, graph);
+    const res = assessGroup(pkgFiles, pkgEdges, graph, packageCoverage.resolvedRatio, rootDoc, localDoc, pkg);
+    if (packageCoverage.resolvedRatio < MIN_RESOLVED_RATIO || res.effectiveDoc.status === 'invalid-contract') {
+      incompleteScopes.push(pkg);
+    }
     if (res.localDoc.status === 'invalid-contract') invalidDocs.push(res.localDoc);
 
     packageAssessments.push({
@@ -464,6 +506,7 @@ export async function assessArchitecture(
       docStatus: res.localDoc.status,
       ...(res.localDoc.docPath ? { docPath: res.localDoc.docPath } : {}),
       fileCount: pkgFiles.length,
+      coverage: packageCoverage,
       driftCount: res.violations.length,
       violations: res.violations.slice(0, 50),
     });
@@ -480,7 +523,9 @@ export async function assessArchitecture(
     const rootEdges = graph.edges.filter(
       (edge) => ownerPackageOf(edge.from, descSubpackages) === null && ownerPackageOf(edge.to, descSubpackages) === null,
     );
-    const res = assessGroup(rootFiles, rootEdges, graph, resolvedRatio, rootDoc, rootDoc);
+    const rootCoverage = coverageFor(rootFiles, graph);
+    const res = assessGroup(rootFiles, rootEdges, graph, rootCoverage.resolvedRatio, rootDoc, rootDoc);
+    if (rootCoverage.resolvedRatio < MIN_RESOLVED_RATIO) incompleteScopes.push('.');
     allViolations.push(...res.violations);
     layoutCandidates.push({
       family: res.inferred.family,
@@ -490,6 +535,7 @@ export async function assessArchitecture(
     });
   }
 
+  if (rootDoc.status === 'invalid-contract') incompleteScopes.push('.');
   allViolations.sort((a, b) => a.fromFile.localeCompare(b.fromFile) || a.toFile.localeCompare(b.toFile));
   const dominant = pickDominantLayout(layoutCandidates);
 
@@ -509,6 +555,9 @@ export async function assessArchitecture(
     preset: dominant.preset,
     docStatus: rootDoc.status,
     docPath: rootDoc.docPath,
+    coverage,
+    incompleteScopes: [...new Set(incompleteScopes)],
+    violationCounts: countViolations(allViolations),
     driftCount: allViolations.length,
     violations: allViolations.slice(0, 50),
     packages: packageAssessments,
