@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-03
+
 ### Added
 - `unshit skills [path]`: deterministic AI skills & agent-role detox command. Audits `.agents/skills/`, `.claude/skills/`, `.claude/agents/`, `AGENTS.md`, `CLAUDE.md`, and `opencode.json` for invalid frontmatter, stub skills, bloated skills, broken repository path references, unsynced `.claude/skills` splits, and overlapping descriptions, with a 0–100 score and `--fix [--apply]` safe sync.
 - `unshit structure [path]`: added 4-family structural pattern inference (`flat`, `layer-based`, `feature-based`, `directional-layered` with `fsd`, `clean-hexagonal`, `atomic-ui`, `mvc-layered`, `feature-modular` Rank-DAG presets) and non-blocking `ARCHITECTURE.md` advisor + fenced ```` ```unshit-arch ```` JSON contract compliance checking, including per-subpackage preset inference in monorepos.
@@ -264,7 +266,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 - npm package metadata.
 
-[Unreleased]: https://github.com/elbayoumi/unshit/compare/v0.10.2...HEAD
+[Unreleased]: https://github.com/elbayoumi/unshit/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/elbayoumi/unshit/compare/v0.10.2...v0.11.0
 [0.10.2]: https://github.com/elbayoumi/unshit/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/elbayoumi/unshit/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/elbayoumi/unshit/compare/v0.9.0...v0.10.0
