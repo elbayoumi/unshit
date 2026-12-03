@@ -153,6 +153,7 @@ npx unshit fix . --apply --ai --runner opencode --model opencode/big-pickle
 | `ts/unused-type-export` | structural | `info` | `unsafe` | Exported types with zero cross-file references |
 | `structure/*` | structural | `error` / `warn` / `info` | `manual` | Cross-package and feature-boundary imports, feature cycles, junk drawers (see `src/detectors/structure.ts`) |
 | `db/query-in-loop` | structural | `warn` | `manual` | ORM queries (Prisma, TypeORM, Drizzle) executed inside loops |
+| `express/router-parent-param` | heuristic | `info` | `manual` | Child Express router reads a parameter declared only on its mount path without `mergeParams`; [scope and limits](docs/express-router-parent-param.md) |
 
 ---
 

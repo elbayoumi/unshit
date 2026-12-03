@@ -16,6 +16,7 @@ import {
   noInlineI18nTernaryDetector,
   redundantCatchDetector,
 } from './ts-ast.js';
+import { expressRouterParentParamDetector } from './express-router-parent-param.js';
 import { highComplexityDetector } from './complexity.js';
 
 export const BUILTIN_DETECTORS: Detector[] = [
@@ -42,4 +43,5 @@ export const BUILTIN_DETECTORS: Detector[] = [
   dartHygieneDetector,
   pythonBareExceptDetector,
   dbQueryInLoopDetector,
+  expressRouterParentParamDetector,
 ];
