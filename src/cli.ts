@@ -1,5 +1,5 @@
 import type { OutputFormat } from './core/reporters.js';
-import { getFlag, getOpt, getTargetPath, type CommandContext } from './cli/shared.js';
+import { getFlag, getOpt, getTargetPath, type CommandContext, type GuardScope } from './cli/shared.js';
 
 type EarlyHandler = (rest: string[]) => Promise<number> | number;
 type ScanHandler = (ctx: CommandContext) => Promise<number> | number;
@@ -15,6 +15,7 @@ const EARLY_HANDLERS: Record<string, EarlyHandler> = {
   }),
   note: async (rest) => (await import('./cli/notes.js')).runNoteCommand(rest),
   notes: async (rest) => (await import('./cli/notes.js')).runNotesCommand(rest),
+  skills: async (rest) => (await import('./cli/skills.js')).runSkillsCommand(rest),
   help: () => printHelp(),
   '--help': () => printHelp(),
   '-h': () => printHelp(),
@@ -45,13 +46,14 @@ function printHelp(): number {
     '  hotspots [path] Rank files by churn and finding density (--since 90.days, --top 10, --json, --no-cache)',
     '  structure [path] Diagnose project directory/module health (archetype, layout, cycles, boundary leaks, verdict, --fail-on error|warn|info, --no-cache)',
     '  pin [path]     Capture unshit.baseline.json characterization snapshot (--no-cache)',
-    '  guard [path]   Fail CI/pre-commit on regressions (--changed [baseRef] for diff-only PRs, --lines for changed-line scope, --no-cache)',
+    '  guard [path]   Fail CI/pre-commit on regressions (--changed [--base <ref>] for diff-only PRs, --lines for changed-line scope, --no-cache)',
     '  pr [path]      PR review: report findings introduced on branch changes vs base (--base <ref>, --format human|markdown|json)',
     '  fix [path]     Dry-run by default; pass --apply for deterministic fixes (+ --ai for OpenCode/Claude; --swarm for parallel worktree AI fixer; --abort to clean stale worktrees, --no-cache)',
     '  init [path]    Bootstrap config, baseline, and Claude Code PreToolUse hook (--force to overwrite, --auto to detect & validate unconfigured extensions)',
     '  hook [file]    Live AI Guardrail Hook (--stdin for Claude Code PreToolUse/PostToolUse, exits 2 on slop, --no-cache, --record-activity)',
     '  note <rule> "text"  Record a local false-positive / improvement / scope-gap note (--kind, --file) in .unshit/feedback.jsonl',
-    '  notes [path]   Summarize recorded notes as a markdown backlog grouped by rule (--json)',
+    '  notes [path]   Summarize recorded notes (--json, --report to preview GitHub issue, --submit [--yes] to open on elbayoumi/unshit, --enable-auto|--disable-auto)',
+    '  skills [path]  Audit & detox AI skills/roles (.agents/skills, .claude/skills, .claude/agents, AGENTS.md, opencode.json; --fix [--apply], --format human|json|markdown, --fail-on error|warn|info)',
     '  mcp            Start stdio MCP server (unshit_scan, unshit_score, unshit_guard)',
   ].join('\n'));
   return 0;
@@ -68,6 +70,14 @@ export async function main(argv: string[]): Promise<number> {
   const early = EARLY_HANDLERS[cmd];
   if (early) return early(rest);
 
+  if ((cmd === 'scan' || cmd === 'structure') && getFlag(rest, '--fail-on')) {
+    const threshold = getOpt(rest, '--fail-on');
+    if (threshold !== 'error' && threshold !== 'warn' && threshold !== 'info') {
+      console.error('Invalid --fail-on: expected error|warn|info.');
+      return 2;
+    }
+  }
+
   const rawFormat = getOpt(rest, '--format') ?? (getFlag(rest, '--json') ? 'json' : 'human');
   if (!VALID_FORMATS.has(rawFormat as OutputFormat)) {
     console.error(`Invalid --format: ${rawFormat}. Expected human|json|sarif|markdown.`);
@@ -75,7 +85,24 @@ export async function main(argv: string[]): Promise<number> {
   }
   const format = rawFormat as OutputFormat;
   const noCache = getFlag(rest, '--no-cache');
-  const targetDir = getTargetPath(rest);
+  let guardScope: GuardScope | undefined;
+  if (cmd === 'guard') {
+    const { parseGuardOptions, prepareGuardScope } = await import('./cli/guard.js');
+    let options: ReturnType<typeof parseGuardOptions>;
+    try {
+      options = parseGuardOptions(rest);
+    } catch (err) {
+      console.error('unshit guard: ' + (err instanceof Error ? err.message : String(err)));
+      return 2;
+    }
+    try {
+      guardScope = await prepareGuardScope(options);
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : String(err));
+      return 3;
+    }
+  }
+  const targetDir = guardScope?.targetDir ?? getTargetPath(rest);
   const { loadConfig } = await import('./config.js');
   const config = await loadConfig(targetDir);
 
@@ -83,22 +110,38 @@ export async function main(argv: string[]): Promise<number> {
 
   const deep = cmd === 'scan' && getFlag(rest, '--deep');
   const allowPlugins = getFlag(rest, '--allow-plugins');
-  let onlyFiles: Set<string> | undefined;
-  if (cmd === 'guard' && getFlag(rest, '--changed')) {
-    const baseRef = getOpt(rest, '--base') ?? 'HEAD';
-    const { getChangedFiles } = await import('./core/changed-files.js');
-    try {
-      onlyFiles = await getChangedFiles(targetDir, baseRef);
-    } catch (err) {
-      console.error(err instanceof Error ? err.message : String(err));
-      return 3;
-    }
-  }
+  const onlyFiles = guardScope?.changedFiles;
   const { runScan } = await import('./core/scanner.js');
   const scan = await runScan(targetDir, config, [], { noCache, deep, onlyFiles, allowPlugins });
   const { computeScore } = await import('./core/scorer.js');
   const score = computeScore(scan.files, scan.findings);
 
   const handler = SCAN_HANDLERS[cmd]!;
-  return handler({ rest, targetDir, config, scan, score, format });
+  const exitCode = await handler({ rest, targetDir, config, scan, score, format, guardScope });
+  if (format === 'human' && !noCache) {
+    const { checkFeedbackPrompt, setAutoNotesEnabled, shouldSuggestEnableAutoNotes } = await import('./core/feedback.js');
+    if (await shouldSuggestEnableAutoNotes(targetDir).catch(() => false)) {
+      if (process.stdin.isTTY && process.stdout.isTTY) {
+        const { createInterface } = await import('node:readline/promises');
+        const rl = createInterface({ input: process.stdin, output: process.stdout });
+        try {
+          const answer = await rl.question('Enable automatic local tool-note recording in .unshit/feedback.jsonl? (off by default) [y/N] ');
+          await setAutoNotesEnabled(targetDir, /^y(?:es)?$/i.test(answer.trim())).catch(() => {});
+        } finally {
+          rl.close();
+        }
+      } else {
+        console.error(
+          'unshit: Automatic local tool-note recording is off by default. Run `unshit notes --enable-auto` to turn it on.',
+        );
+      }
+    }
+    const prompt = await checkFeedbackPrompt(targetDir).catch(() => ({ suggest: false, unreportedCount: 0 }));
+    if (prompt.suggest) {
+      console.error(
+        `unshit: ${prompt.unreportedCount} local tool note(s) recorded in .unshit/feedback.jsonl. Run \`unshit notes --report\` to preview & optionally submit a GitHub issue to elbayoumi/unshit.`,
+      );
+    }
+  }
+  return exitCode;
 }

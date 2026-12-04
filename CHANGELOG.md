@@ -15,6 +15,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - `fix --swarm --apply` now really lands the verified patches. It diffed the staging worktree against the index, which `git apply --3way` had already updated, so it saw an empty diff and reported files as applied while changing nothing.
 - A `.unshit/lock` left behind by a killed run no longer blocks the next one when its process is gone; a lock held by a live process still refuses, and the error now points to `unshit fix --abort`. `fix --ai` and `fix --swarm` share one lock implementation.
 
+## [0.11.1] - 2026-12-03
+
+### Fixed
+- `structure` measures import coverage per monorepo package so unresolved imports in one package cannot hide a confirmed boundary finding in another. Strict `--fail-on` distinguishes incomplete analysis from success.
+- `i18n/no-inline-ternary` recognizes paired RTL placement classes in JSX without suppressing user-facing localized text.
+- `scan` and `structure` reject invalid or missing `--fail-on` values before scanning.
+- `guard --changed` honors its comparison base, rejects invalid scopes, and correctly scopes changed lines even with Git's no-prefix diff configuration.
+
+## [0.11.0] - 2026-12-03
+
+### Added
+- `unshit skills [path]`: deterministic AI skills & agent-role detox command. Audits `.agents/skills/`, `.claude/skills/`, `.claude/agents/`, `AGENTS.md`, `CLAUDE.md`, and `opencode.json` for invalid frontmatter, stub skills, bloated skills, broken repository path references, unsynced `.claude/skills` splits, and overlapping descriptions, with a 0–100 score and `--fix [--apply]` safe sync.
+- `unshit structure [path]`: added 4-family structural pattern inference (`flat`, `layer-based`, `feature-based`, `directional-layered` with `fsd`, `clean-hexagonal`, `atomic-ui`, `mvc-layered`, `feature-modular` Rank-DAG presets) and non-blocking `ARCHITECTURE.md` advisor + fenced ```` ```unshit-arch ```` JSON contract compliance checking, including per-subpackage preset inference in monorepos.
+- `unshit notes [path]`: added opt-in (off by default) automatic local tool-observation recording (`structure/graph` `NOT ASSESSED`, `fix/ai-revert`) into `.unshit/feedback.jsonl` (`--enable-auto` / `--disable-auto` or interactive prompt), threshold-based GitHub issue prompt suggestions, and `--report` / `--submit [--yes]` to preview and (with explicit user permission) open a GitHub issue on `elbayoumi/unshit`.
+
 ## [0.10.2] - 2026-12-02
 
 ### Security
@@ -269,7 +284,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 - npm package metadata.
 
-[Unreleased]: https://github.com/elbayoumi/unshit/compare/v0.10.2...HEAD
+[Unreleased]: https://github.com/elbayoumi/unshit/compare/v0.11.1...HEAD
+[0.11.1]: https://github.com/elbayoumi/unshit/compare/v0.11.0...v0.11.1
+[0.11.0]: https://github.com/elbayoumi/unshit/compare/v0.10.2...v0.11.0
 [0.10.2]: https://github.com/elbayoumi/unshit/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/elbayoumi/unshit/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/elbayoumi/unshit/compare/v0.9.0...v0.10.0

@@ -131,7 +131,29 @@ function checkDoubleCast(file: FileEntry, sf: TS.SourceFile, node: TS.Node, out:
 
 const I18N_COND_RE = /^(?:!?\s*(?:isAr|isArabic|isEn|isEnglish|isRtl)|(?:[a-zA-Z_$][\w$.]*\.)?(?:language|lang|locale)\s*(?:===|!==)\s*['"](?:ar|en)['"])$/;
 
+function isDirectionalClassTernary(node: TS.ConditionalExpression): boolean {
+  if (!ts.isStringLiteral(node.whenTrue) || !ts.isStringLiteral(node.whenFalse)) return false;
+  let parent: TS.Node | undefined = node.parent;
+  while (parent && (ts.isParenthesizedExpression(parent) || ts.isTemplateSpan(parent) || ts.isTemplateExpression(parent))) {
+    parent = parent.parent;
+  }
+  if (!parent || !ts.isJsxExpression(parent) || !parent.parent || !ts.isJsxAttribute(parent.parent)
+    || parent.parent.name.getText() !== 'className') return false;
+
+  // Match actual paired placement utilities, not arbitrary text labels or locale names.
+  const leftRight = /^(-?)(left|right|ml|mr|pl|pr|text-left|text-right)(-[a-z0-9./]+)?$/;
+  const one = leftRight.exec(node.whenTrue.text);
+  const two = leftRight.exec(node.whenFalse.text);
+  if (!one || !two) return false;
+  const opposites: Record<string, string> = {
+    left: 'right', right: 'left', ml: 'mr', mr: 'ml', pl: 'pr', pr: 'pl',
+    'text-left': 'text-right', 'text-right': 'text-left',
+  };
+  return one[1] === two[1] && one[3] === two[3] && opposites[one[2]!] === two[2];
+}
+
 function isUiLayoutOrToggleTernary(node: TS.ConditionalExpression, sf: TS.SourceFile): boolean {
+  if (isDirectionalClassTernary(node)) return true;
   const whenTrue = node.whenTrue.getText(sf).trim();
   const whenFalse = node.whenFalse.getText(sf).trim();
   if (/^<Chevron|^<Arrow/.test(whenTrue) || /^<Chevron|^<Arrow/.test(whenFalse)) return true;

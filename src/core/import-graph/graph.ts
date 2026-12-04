@@ -28,8 +28,12 @@ function emitEdge(
 ): void {
   if (!internal) return;
   state.internalSpecs++;
+  const counts = state.coverageBySource.get(from) ?? { internalSpecs: 0, resolved: 0 };
+  counts.internalSpecs++;
+  state.coverageBySource.set(from, counts);
   if (!target || !state.fileSet.has(target)) return;
   state.resolved++;
+  counts.resolved++;
   addEdge(state, from, spec, target, line);
   for (const sibling of runtimeSiblingsOf(target, state.fileSet)) addEdge(state, from, spec, sibling, line);
 }
@@ -203,6 +207,7 @@ function finalizeGraph(state: GraphState, sortedNodes: string[]): ImportGraph {
   graph.dependencies = importsRecord;
   graph.dependents = dependentsRecord;
   graph.stats = { internalSpecs: state.internalSpecs, resolved: state.resolved, graphedFiles: sortedNodes.length };
+  graph.coverageBySource = state.coverageBySource;
   graph.selfLoops = [...state.selfTargets].sort();
   graph.get = (file: string): string[] => {
     const value = mapGet(file);
@@ -234,6 +239,7 @@ function computeGraph(ctx: DetectorContext): ImportGraph {
     edgeDetails: new Map<string, EdgeDetails>(),
     internalSpecs: 0,
     resolved: 0,
+    coverageBySource: new Map(),
     tsconfigCache: new Map<string, TsConfigInfo>(),
     resolutionCaches: new Map<string, ts.ModuleResolutionCache>(),
     docusaurusSiteCache: new Map<string, string | null>(),

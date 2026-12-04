@@ -15,7 +15,10 @@ const NEXT_CONFIG_RE = /(^|\/)next\.config\.[cm]?[jt]s$/i;
 const NEXT_ROUTE_RE =
   /(^|\/)app\/(layout|page|error|loading|template|default)\.[cm]?[jt]sx?$|(^|\/)pages\/(_app|_document|index)\.[cm]?[jt]sx?$/i;
 const VITE_CONFIG_RE = /(^|\/)vite\.config\.[cm]?[jt]s$/i;
-const REACT_IMPORT_RE = /\bfrom\s*['"]react['"]|\brequire\(\s*['"]react['"]\s*\)/;
+const REACT_IMPORT_RE =
+  /^[ \t]*(?:import(?:\s+type)?\b[\s\S]{0,300}?\bfrom\s*['"]react['"]|import\s*['"]react['"]|(?:(?:export|const|let|var)\b[^=\n]*=\s*)?require\(\s*['"]react['"]\s*\))/m;
+const NON_APP_SIGNAL_RE =
+  /(^|\/)(?:benchmark|benchmarks|fixtures|__fixtures__|test|tests|__tests__|spec|specs|e2e|examples)\/|\.(?:test|spec|stories)\.[^/]+$/i;
 
 interface LanguageSignals {
   webCount: number;
@@ -30,10 +33,11 @@ function countSignalsForFile(file: FileEntry, signals: LanguageSignals): void {
   const lower = normalizeRelPath(file.relPath).toLowerCase();
   const base = basenameOf(lower);
   const ext = file.ext.toLowerCase();
+  const isAppSource = !NON_APP_SIGNAL_RE.test(lower);
 
   if (ext === '.ts' || ext === '.tsx' || ext === '.mts' || ext === '.cts' || ext === '.js' || ext === '.jsx' || ext === '.mjs' || ext === '.cjs') {
     signals.webCount += 1;
-    if (REACT_IMPORT_RE.test(file.content?.slice(0, 4000) ?? '')) signals.viteSignals += 1;
+    if (isAppSource && REACT_IMPORT_RE.test(file.content?.slice(0, 4000) ?? '')) signals.viteSignals += 1;
   } else if (ext === '.dart') {
     signals.dartCount += 1;
   } else if (ext === '.rs') {
@@ -42,6 +46,7 @@ function countSignalsForFile(file: FileEntry, signals: LanguageSignals): void {
     signals.pythonCount += 1;
   }
 
+  if (!isAppSource) return;
   if (NEXT_CONFIG_RE.test(lower) || NEXT_ROUTE_RE.test(lower)) signals.nextSignals += 1;
   if (
     VITE_CONFIG_RE.test(lower)
