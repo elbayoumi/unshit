@@ -9,7 +9,7 @@ import { DEFAULT_CONFIG } from '../src/config.js';
 import { runFix } from '../src/core/fixer.js';
 import { runScan } from '../src/core/scanner.js';
 import { runSwarmFix } from '../src/core/swarm-fixer.js';
-import { abortSwarmFix, createWorktree, worktreeRoot } from '../src/core/swarm-runtime.js';
+import { abortSwarmFix, acquireFixLock, createWorktree, releaseFixLock, worktreeRoot } from '../src/core/swarm-runtime.js';
 
 const execFileAsync = promisify(execFile);
 const ORIGINAL = 'const value: any = 1;\nvoid value;\n';
@@ -170,4 +170,36 @@ test('agent worktrees live outside the project and --abort finds them there', as
       await rm(seen, { force: true });
     }
   });
+});
+
+test('a landing that cannot apply leaves your uncommitted work alone', async () => {
+  await withRepo({ 'a.ts': ORIGINAL }, FIX_ALL, async (dir) => {
+    // post-checkout runs when the staging worktree is created: after the agent, before the landing.
+    const hook = join(dir, '.git', 'hooks', 'post-checkout');
+    await writeFile(hook, [
+      '#!/bin/sh',
+      `case "$(pwd)" in *-staging) printf 'const mine = 1;\\n' > '${dir}/a.ts'; printf 'keep\\n' > '${dir}/note.txt';; esac`,
+      '',
+    ].join('\n'), 'utf8');
+    await chmod(hook, 0o755);
+    const summary = await runSwarmFix(await scanOf(dir, 'true'), { apply: true });
+    assert.equal(summary.appliedCount, 0);
+    assert.equal(await readFile(join(dir, 'a.ts'), 'utf8'), 'const mine = 1;\n');
+    assert.equal(await readFile(join(dir, 'note.txt'), 'utf8'), 'keep\n');
+  });
+});
+
+test('runs racing for the same stale lock: exactly one gets it', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'unshit-lock-'));
+  try {
+    for (let round = 0; round < 50; round++) {
+      await mkdir(join(dir, '.unshit'), { recursive: true });
+      await writeFile(join(dir, '.unshit', 'lock'), '2147483646\n', 'utf8');
+      const results = await Promise.allSettled(Array.from({ length: 6 }, () => acquireFixLock(dir)));
+      assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1, `round ${round}`);
+      await releaseFixLock(dir);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

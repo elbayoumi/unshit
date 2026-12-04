@@ -9,6 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - AI agent worktrees now live in your cache directory (`$XDG_CACHE_HOME` or `~/.cache`, under `unshit/wt`) instead of `.unshit/wt` inside the project, so an agent cannot reach your files by walking up from its directory. This reduces the risk; it is not a sandbox. A verify command that relied on finding files above the project no longer sees them.
 
 ### Fixed
+- `fix --swarm --apply` never resets or cleans your tree. If a patch cannot be applied (you edited a target file during the run), nothing is written; the old failure path ran `git checkout -- .` and `git clean -fd`.
+- Two runs that find the same stale lock can no longer both take it.
 - `fix --ai` and `fix --swarm` stop and name the files when your tree changes while the agent is running. The agent is auto-approved and not sandboxed, so it can edit outside its worktree through an absolute path; unshit does not revert those edits.
 - `fix --ai` and `fix --swarm` with opencode keep the agent inside its worktree. opencode takes its project directory from `PWD`, which was inherited from your shell, so it could edit your own files even during a dry run.
 - `fix --ai` and `fix --swarm` close the agent's stdin. `opencode run` reads a piped stdin to the end before working, so every attempt hung until the 180 s timeout and was reverted.

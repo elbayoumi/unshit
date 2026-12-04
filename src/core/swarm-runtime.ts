@@ -240,11 +240,13 @@ export async function fillPatchHash(
 
 export async function abortSwarmFix(rootDir: string): Promise<number> {
   const removed = await cleanupWorktrees(rootDir);
-  await rm(join(rootDir, '.unshit', 'lock'), { force: true }).catch(() => {});
+  await rm(join(rootDir, '.unshit', LOCK_FILE), { force: true }).catch(() => {});
+  await rm(join(rootDir, '.unshit', EVICT_DIR), { recursive: true, force: true }).catch(() => {});
   return removed;
 }
 
 const LOCK_FILE = 'lock';
+const EVICT_DIR = 'lock.evict';
 
 function processAlive(pid: number): boolean {
   try {
@@ -259,24 +261,50 @@ function processAlive(pid: number): boolean {
  * Takes the single-writer lock `.unshit/lock`. A lock left by a process that no longer exists
  * (killed mid-run) is cleared; a lock held by a live process refuses the run and says how to recover.
  */
+async function createLock(lockPath: string): Promise<boolean> {
+  try {
+    await writeFile(lockPath, `${process.pid}\n`, { flag: 'wx' });
+    return true;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code !== 'EEXIST') throw err;
+    return false;
+  }
+}
+
+async function lockHolder(lockPath: string): Promise<number | undefined> {
+  const pid = Number.parseInt(await readFile(lockPath, 'utf8').catch(() => ''), 10);
+  return Number.isInteger(pid) && pid > 0 ? pid : undefined;
+}
+
+/**
+ * Replace a lock whose process is gone. Only the run that creates the eviction directory may
+ * remove it, and it re-reads the lock there, so a second run cannot delete the first one's new lock.
+ */
+async function replaceStaleLock(unshitDir: string, lockPath: string): Promise<boolean> {
+  const evicting = join(unshitDir, EVICT_DIR);
+  try {
+    await mkdir(evicting);
+  } catch {
+    return false;
+  }
+  try {
+    const pid = await lockHolder(lockPath);
+    if (pid === undefined || processAlive(pid)) return false;
+    await rm(lockPath, { force: true });
+    return await createLock(lockPath);
+  } finally {
+    await rm(evicting, { recursive: true, force: true });
+  }
+}
+
 export async function acquireFixLock(rootDir: string): Promise<void> {
   const unshitDir = join(rootDir, '.unshit');
   const lockPath = join(unshitDir, LOCK_FILE);
   await mkdir(unshitDir, { recursive: true });
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      await writeFile(lockPath, `${process.pid}\n`, { flag: 'wx' });
-      return;
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException)?.code !== 'EEXIST') throw err;
-      const pid = Number.parseInt(await readFile(lockPath, 'utf8').catch(() => ''), 10);
-      if (attempt === 0 && Number.isInteger(pid) && pid > 0 && !processAlive(pid)) {
-        await rm(lockPath, { force: true });
-        continue;
-      }
-      throw new Error(`Swarm fix already running: lockfile exists (${Number.isInteger(pid) ? `pid ${pid}` : 'unknown pid'}). If that run was killed, clean up with \`unshit fix --abort\`.`);
-    }
-  }
+  if (await createLock(lockPath)) return;
+  if (await replaceStaleLock(unshitDir, lockPath)) return;
+  const pid = await lockHolder(lockPath);
+  throw new Error(`Swarm fix already running: lockfile exists (${pid === undefined ? 'unknown pid' : `pid ${pid}`}). If that run was killed, clean up with \`unshit fix --abort\`.`);
 }
 
 export async function releaseFixLock(rootDir: string): Promise<void> {

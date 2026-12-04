@@ -143,11 +143,11 @@ async function landPatches(
   // `git apply --3way` stages what it applies, so the combined change is the diff against HEAD.
   const { stdout: combined } = await git(['diff', 'HEAD'], stagingPath);
   if (combined.trim() === '') return applied;
+  // Plain `git apply` is all or nothing: if you edited a target file meanwhile, it writes nothing.
+  // Never reset or clean here; whatever else is in the tree is yours.
   try {
-    await runWithInput('git', ['apply', '--3way'], rootDir, combined, 120_000);
+    await runWithInput('git', ['apply'], rootDir, combined, 120_000);
   } catch {
-    await git(['checkout', '--', '.'], rootDir).catch(() => {});
-    await git(['clean', '-fd'], rootDir).catch(() => {});
     return [];
   }
   return applied;
