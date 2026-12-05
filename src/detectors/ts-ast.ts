@@ -227,13 +227,14 @@ function bucketsFor(file: FileEntry, sf: TS.SourceFile): AstBuckets {
   if (cached) return cached;
   const out = emptyBuckets();
   if (!isTestFile(file.relPath)) {
+    const T = _ts ??= _require('typescript') as typeof TS;
     const visit = (node: TS.Node): void => {
       checkAny(file, sf, node, out['ts/no-explicit-any']);
       checkDoubleCast(file, sf, node, out['ts/no-double-cast']);
       checkI18n(file, sf, node, out['i18n/no-inline-ternary']);
       checkTimer(file, sf, node, out['slop/magic-timer']);
       checkCatch(file, sf, node, out['slop/redundant-catch']);
-      ts.forEachChild(node, visit);
+      T.forEachChild(node, visit);
     };
     visit(sf);
     if (/\.d\.ts$/.test(file.relPath)) out['ts/no-explicit-any'] = [];

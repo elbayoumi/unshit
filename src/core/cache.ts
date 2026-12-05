@@ -55,6 +55,8 @@ export class FindingCache {
   private version: string;
   private enabled = true;
   private ensured = false;
+  private memory = new Map<string, Finding[] | null>();
+  private written = new Set<string>();
 
   constructor(rootDir: string, config: UnshitConfig, options?: { noCache?: boolean }) {
     this.dir = join(rootDir, '.unshit', 'cache');
@@ -65,20 +67,33 @@ export class FindingCache {
 
   get(contentHash: string, relPath: string): Finding[] | undefined {
     if (!this.enabled) return undefined;
+    if (this.memory.has(contentHash)) {
+      const cached = this.memory.get(contentHash);
+      if (cached === null) return undefined;
+      if (cached) return cached.map((f) => ({ ...f, file: relPath }));
+      return undefined;
+    }
     try {
       const raw = readFileSync(join(this.dir, `${contentHash}.json`), 'utf8');
       const entry = JSON.parse(raw) as CacheEntry;
       if (entry.v !== this.version || entry.c !== this.cfgHash || !Array.isArray(entry.f)) {
+        this.memory.set(contentHash, null);
         return undefined;
       }
-      return entry.f.map((f) => ({ ...f, file: relPath }));
+      const findings = entry.f.map((f) => ({ ...f, file: relPath }));
+      this.memory.set(contentHash, entry.f.map((f) => ({ ...f, file: relPath })));
+      return findings;
     } catch {
+      this.memory.set(contentHash, null);
       return undefined;
     }
   }
 
   set(contentHash: string, findings: Finding[]): void {
     if (!this.enabled) return;
+    this.memory.set(contentHash, findings.map((f) => ({ ...f })));
+    if (this.written.has(contentHash)) return;
+    this.written.add(contentHash);
     try {
       if (!this.ensured) {
         mkdirSync(this.dir, { recursive: true });

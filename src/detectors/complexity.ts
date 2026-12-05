@@ -26,7 +26,8 @@ function spanOf(sf: TS.SourceFile, node: TS.Node): Span {
 }
 
 function isLogicalBinary(node: TS.Node): node is TS.BinaryExpression {
-  return ts.isBinaryExpression(node) && LOGICAL_BINARY_KINDS.has(node.operatorToken.kind);
+  const T = _ts ??= _require('typescript') as typeof TS;
+  return T.isBinaryExpression(node) && LOGICAL_BINARY_KINDS.has(node.operatorToken.kind);
 }
 
 /**
@@ -39,24 +40,27 @@ function nestingIncrement(node: TS.Node, nesting: number): number {
 }
 
 function isNestingConstruct(node: TS.Node): boolean {
-  return ts.isIfStatement(node)
-    || ts.isForStatement(node)
-    || ts.isForOfStatement(node)
-    || ts.isForInStatement(node)
-    || ts.isWhileStatement(node)
-    || ts.isDoStatement(node)
-    || ts.isSwitchStatement(node)
-    || ts.isCatchClause(node)
-    || ts.isConditionalExpression(node);
+  const T = _ts ??= _require('typescript') as typeof TS;
+  return T.isIfStatement(node)
+    || T.isForStatement(node)
+    || T.isForOfStatement(node)
+    || T.isForInStatement(node)
+    || T.isWhileStatement(node)
+    || T.isDoStatement(node)
+    || T.isSwitchStatement(node)
+    || T.isCatchClause(node)
+    || T.isConditionalExpression(node);
 }
 
 function logicalSequenceIncrement(node: TS.BinaryExpression): number {
+  const T = _ts ??= _require('typescript') as typeof TS;
   const parent = node.parent;
-  if (!parent || !ts.isBinaryExpression(parent)) return 1;
+  if (!parent || !T.isBinaryExpression(parent)) return 1;
   return parent.operatorToken.kind !== node.operatorToken.kind ? 1 : 0;
 }
 
 function complexityOfBody(root: TS.Node): number {
+  const T = _ts ??= _require('typescript') as typeof TS;
   let score = 0;
   const walk = (node: TS.Node, nesting: number): void => {
     let increment = 0;
@@ -64,26 +68,27 @@ function complexityOfBody(root: TS.Node): number {
     if (isNestingConstruct(node)) {
       increment = nestingIncrement(node, nesting);
       childNesting = nesting + 1;
-    } else if (ts.isCaseClause(node) || ts.isDefaultClause(node)) {
+    } else if (T.isCaseClause(node) || T.isDefaultClause(node)) {
       increment = 1;
     } else if (isLogicalBinary(node)) {
       increment = logicalSequenceIncrement(node);
     }
     score += increment;
-    ts.forEachChild(node, (child) => {
-      if (ts.isFunctionLike(child)) return;
+    T.forEachChild(node, (child) => {
+      if (T.isFunctionLike(child)) return;
       walk(child, childNesting);
     });
   };
-  ts.forEachChild(root, (child) => walk(child, 0));
+  T.forEachChild(root, (child) => walk(child, 0));
   return score;
 }
 
 function functionName(node: TS.Node): string {
+  const T = _ts ??= _require('typescript') as typeof TS;
   const named = node as TS.SignatureDeclaration;
-  if (named.name && ts.isIdentifier(named.name)) return named.name.text;
+  if (named.name && T.isIdentifier(named.name)) return named.name.text;
   const parent = node.parent;
-  if (parent && ts.isVariableDeclaration(parent) && ts.isIdentifier(parent.name)) return parent.name.text;
+  if (parent && T.isVariableDeclaration(parent) && T.isIdentifier(parent.name)) return parent.name.text;
   return 'anonymous';
 }
 
@@ -93,12 +98,13 @@ function nameSpan(sf: TS.SourceFile, node: TS.Node): Span {
 }
 
 function collectFunctions(root: TS.Node): Array<{ name: string; node: TS.Node; score: number }> {
+  const T = _ts ??= _require('typescript') as typeof TS;
   const fns: Array<{ name: string; node: TS.Node; score: number }> = [];
   const walk = (node: TS.Node): void => {
-    if (ts.isFunctionLike(node)) {
+    if (T.isFunctionLike(node)) {
       fns.push({ name: functionName(node), node, score: complexityOfBody(node) });
     }
-    ts.forEachChild(node, walk);
+    T.forEachChild(node, walk);
   };
   walk(root);
   return fns;

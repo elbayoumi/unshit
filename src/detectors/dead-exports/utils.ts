@@ -171,9 +171,20 @@ export function addScriptEntryTargets(
   }
 }
 
-export function identifierCount(content: string, name: string): number {
+const IDENTIFIER_COUNT_RE_CACHE = new Map<string, RegExp>();
+
+export function identifierCountRegex(name: string): RegExp {
+  const cached = IDENTIFIER_COUNT_RE_CACHE.get(name);
+  if (cached) return cached;
   const escaped = name.replace(/[$]/g, '\\$');
   const re = new RegExp(`(?<![\\w$])${escaped}(?![\\w$])`, 'g');
+  IDENTIFIER_COUNT_RE_CACHE.set(name, re);
+  return re;
+}
+
+export function identifierCount(content: string, name: string): number {
+  const re = identifierCountRegex(name);
+  re.lastIndex = 0;
   return (content.match(re) ?? []).length;
 }
 
