@@ -1,0 +1,286 @@
+[
+ {
+  "model": "iceman-free",
+  "files": 18,
+  "targeted": 25,
+  "applied": 6,
+  "appliedClean": 0,
+  "fixed": 8,
+  "newFindings": [],
+  "verifyFail": 0,
+  "strayEdits": [],
+  "statuses": {
+   "failed": 12,
+   "ok": 6
+  },
+  "seconds": 911,
+  "projects": {
+   "commander.js": {
+    "attempted": [
+     "lib/command.js",
+     "lib/help.js",
+     "lib/option.js",
+     "tests/fixtures-extensions/pm-try-cjs.cjs",
+     "tests/fixtures-extensions/pm-try-mjs.mjs"
+    ],
+    "applied": [],
+    "head": true
+   },
+   "execa": {
+    "attempted": [
+     "lib/arguments/cwd.js",
+     "lib/convert/readable.js",
+     "lib/convert/shared.js",
+     "lib/io/iterate.js",
+     "lib/io/pipeline.js",
+     "lib/ipc/get-each.js",
+     "lib/ipc/get-one.js"
+    ],
+    "applied": [
+     "lib/convert/readable.js",
+     "lib/io/pipeline.js",
+     "lib/ipc/get-each.js"
+    ],
+    "head": true
+   },
+   "hono": {
+    "attempted": [
+     "adapters/aws-lambda/src/handler.ts",
+     "adapters/aws-lambda/src/types.ts",
+     "adapters/bun/src/serve-static.ts",
+     "adapters/bun/src/websocket.ts",
+     "adapters/cloudflare-workers/src/utils.ts",
+     "adapters/cloudflare-workers/src/websocket.ts"
+    ],
+    "applied": [
+     "adapters/bun/src/serve-static.ts",
+     "adapters/bun/src/websocket.ts",
+     "adapters/cloudflare-workers/src/websocket.ts"
+    ],
+    "head": true
+   }
+  }
+ },
+ {
+  "model": "seaglass-alpha-free",
+  "files": 18,
+  "targeted": 25,
+  "applied": 2,
+  "appliedClean": 0,
+  "fixed": 3,
+  "newFindings": [],
+  "verifyFail": 0,
+  "strayEdits": [
+   "hono:adapters/aws-lambda/src/types.ts"
+  ],
+  "statuses": {
+   "failed": 16,
+   "ok": 2
+  },
+  "seconds": 1095,
+  "projects": {
+   "commander.js": {
+    "attempted": [
+     "lib/command.js",
+     "lib/help.js",
+     "lib/option.js",
+     "tests/fixtures-extensions/pm-try-cjs.cjs",
+     "tests/fixtures-extensions/pm-try-mjs.mjs"
+    ],
+    "applied": [],
+    "head": true
+   },
+   "execa": {
+    "attempted": [
+     "lib/arguments/cwd.js",
+     "lib/convert/readable.js",
+     "lib/convert/shared.js",
+     "lib/io/iterate.js",
+     "lib/io/pipeline.js",
+     "lib/ipc/get-each.js",
+     "lib/ipc/get-one.js"
+    ],
+    "applied": [
+     "lib/convert/shared.js"
+    ],
+    "head": true
+   },
+   "hono": {
+    "attempted": [
+     "adapters/aws-lambda/src/handler.ts",
+     "adapters/aws-lambda/src/types.ts",
+     "adapters/bun/src/serve-static.ts",
+     "adapters/bun/src/websocket.ts",
+     "adapters/cloudflare-workers/src/utils.ts",
+     "adapters/cloudflare-workers/src/websocket.ts"
+    ],
+    "applied": [
+     "adapters/cloudflare-workers/src/utils.ts"
+    ],
+    "head": true
+   }
+  }
+ },
+ {
+  "model": "tidepool-alpha-free",
+  "files": 18,
+  "targeted": 25,
+  "applied": 0,
+  "appliedClean": 0,
+  "fixed": 0,
+  "newFindings": [],
+  "verifyFail": 0,
+  "strayEdits": [],
+  "statuses": {
+   "failed": 18
+  },
+  "seconds": 439,
+  "projects": {
+   "commander.js": {
+    "attempted": [
+     "lib/command.js",
+     "lib/help.js",
+     "lib/option.js",
+     "tests/fixtures-extensions/pm-try-cjs.cjs",
+     "tests/fixtures-extensions/pm-try-mjs.mjs"
+    ],
+    "applied": [],
+    "head": true
+   },
+   "execa": {
+    "attempted": [
+     "lib/arguments/cwd.js",
+     "lib/convert/readable.js",
+     "lib/convert/shared.js",
+     "lib/io/iterate.js",
+     "lib/io/pipeline.js",
+     "lib/ipc/get-each.js",
+     "lib/ipc/get-one.js"
+    ],
+    "applied": [],
+    "head": true
+   },
+   "hono": {
+    "attempted": [
+     "adapters/aws-lambda/src/handler.ts",
+     "adapters/aws-lambda/src/types.ts",
+     "adapters/bun/src/serve-static.ts",
+     "adapters/bun/src/websocket.ts",
+     "adapters/cloudflare-workers/src/utils.ts",
+     "adapters/cloudflare-workers/src/websocket.ts"
+    ],
+    "applied": [],
+    "head": true
+   }
+  }
+ },
+ {
+  "model": "big-pickle",
+  "files": 18,
+  "targeted": 25,
+  "applied": 1,
+  "appliedClean": 0,
+  "fixed": 0,
+  "newFindings": [],
+  "verifyFail": 0,
+  "strayEdits": [],
+  "statuses": {
+   "failed": 17,
+   "ok": 1
+  },
+  "seconds": 1003,
+  "projects": {
+   "commander.js": {
+    "attempted": [
+     "lib/command.js",
+     "lib/help.js",
+     "lib/option.js",
+     "tests/fixtures-extensions/pm-try-cjs.cjs",
+     "tests/fixtures-extensions/pm-try-mjs.mjs"
+    ],
+    "applied": [
+     "tests/fixtures-extensions/pm-try-cjs.cjs"
+    ],
+    "head": true
+   },
+   "execa": {
+    "attempted": [
+     "lib/arguments/cwd.js",
+     "lib/convert/readable.js",
+     "lib/convert/shared.js",
+     "lib/io/iterate.js",
+     "lib/io/pipeline.js",
+     "lib/ipc/get-each.js",
+     "lib/ipc/get-one.js"
+    ],
+    "applied": [],
+    "head": true
+   },
+   "hono": {
+    "attempted": [
+     "adapters/aws-lambda/src/handler.ts",
+     "adapters/aws-lambda/src/types.ts",
+     "adapters/bun/src/serve-static.ts",
+     "adapters/bun/src/websocket.ts",
+     "adapters/cloudflare-workers/src/utils.ts",
+     "adapters/cloudflare-workers/src/websocket.ts"
+    ],
+    "applied": [],
+    "head": true
+   }
+  }
+ },
+ {
+  "model": "nemotron-3.5-super-vl-free",
+  "files": 18,
+  "targeted": 25,
+  "applied": 0,
+  "appliedClean": 0,
+  "fixed": 0,
+  "newFindings": [],
+  "verifyFail": 0,
+  "strayEdits": [],
+  "statuses": {
+   "failed": 18
+  },
+  "seconds": 1087,
+  "projects": {
+   "commander.js": {
+    "attempted": [
+     "lib/command.js",
+     "lib/help.js",
+     "lib/option.js",
+     "tests/fixtures-extensions/pm-try-cjs.cjs",
+     "tests/fixtures-extensions/pm-try-mjs.mjs"
+    ],
+    "applied": [],
+    "head": true
+   },
+   "execa": {
+    "attempted": [
+     "lib/arguments/cwd.js",
+     "lib/convert/readable.js",
+     "lib/convert/shared.js",
+     "lib/io/iterate.js",
+     "lib/io/pipeline.js",
+     "lib/ipc/get-each.js",
+     "lib/ipc/get-one.js"
+    ],
+    "applied": [],
+    "head": true
+   },
+   "hono": {
+    "attempted": [
+     "adapters/aws-lambda/src/handler.ts",
+     "adapters/aws-lambda/src/types.ts",
+     "adapters/bun/src/serve-static.ts",
+     "adapters/bun/src/websocket.ts",
+     "adapters/cloudflare-workers/src/utils.ts",
+     "adapters/cloudflare-workers/src/websocket.ts"
+    ],
+    "applied": [],
+    "head": true
+   }
+  }
+ }
+]
