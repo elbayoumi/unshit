@@ -46,3 +46,12 @@ test('cli dispatch: guard --changed with a file as [path] exits 2 with the same 
   assert.equal(r.stdout, '');
   assert.match(r.stderr, /^unshit guard: path must be a directory, got a file: .*package\.json\n$/);
 });
+
+test('cli dispatch: --strict is rejected by every command except score, including early handlers', () => {
+  for (const cmd of ['help', 'init', 'skills', 'notes']) {
+    const r = run([cmd, '--strict']);
+    assert.equal(r.status, 2, cmd);
+    assert.equal(r.stdout, '', cmd);
+    assert.equal(r.stderr, '--strict is only supported by `unshit score`.\n', cmd);
+  }
+});
