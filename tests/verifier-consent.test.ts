@@ -130,7 +130,8 @@ test('approved --apply --ai rejects a failing verification', async () => {
 test('approved swarm with a passing verifier writes its marker', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'unshit-vc-swarmok-'));
   const binDir = await mkdtemp(join(tmpdir(), 'unshit-fake-bin-'));
-  const marker = join(dir, 'verified.marker');
+  // Outside the project: a write into your tree during a swarm run stops it.
+  const marker = join(binDir, 'verified.marker');
   const savedPath = process.env.PATH;
   try {
     await initGitRepo(dir, { 'target.ts': ORIGINAL, 'extra.ts': 'export const extra = 1;\n' });
