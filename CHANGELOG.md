@@ -10,6 +10,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - README language-support matrix: what is scanned, graphed and rule-checked per language, and what `structure` reports for a language it cannot graph.
 
 ### Fixed
+- `structure` counts Rust files as graphed, so a Rust project is assessed on its real import graph instead of being withheld at a misleading ratio (the 45/97 code files report). When a scanned language has no import parser, the `NOT ASSESSED` reason names it (for example `Not graphed: 12 .go files.`) and `--json` exposes `graph.ungraphed`.
+
+### Fixed
 - A file passed as `[path]` to `scan`, `score` and the other scan commands exits 2 with `path must be a directory, got a file: <path>` instead of crashing with `fatal: ENOTDIR ... unshit.config.json`.
 - The `react/god-file` message for Rust, Dart and Python modules no longer mentions hooks (`Oversized module (803 lines; limit: 700 lines)`). The rule id is unchanged so baselines and `disabledRules` keep working.
 
