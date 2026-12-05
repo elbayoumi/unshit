@@ -1,0 +1,16 @@
+{
+  "name": "unshit",
+  "owner": {
+    "name": "Mohamed Ashraf (Crewloom)"
+  },
+  "plugins": [
+    {
+      "name": "unshit",
+      "source": {
+        "source": "archive",
+        "url": "https://github.com/elbayoumi/unshit/releases/download/v0.12.0/unshit-plugin-0.12.0.zip",
+        "sha256": "2dc61133e9bb4952adc21dfa9b5ebd1b5a6dbeb71812654fe0b3a8954b63a6d7"
+      }
+    }
+  ]
+}
