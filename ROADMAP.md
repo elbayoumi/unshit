@@ -44,9 +44,9 @@ To ensure `unshit` never turns into a slow MegaLinter/SonarQube clone:
    - Extend `code/duplicate-block`, `god-file` (LOC), and lightweight `slop/*` checks (`unwrap()` abuse in `.rs`, bare `except:` in `.py`, `dynamic` / `print` slop in `.dart`) to run on `FileEntry.lines`/`content` with zero extra dependencies.
 
 **Exit Criteria (`v0.2`)** — unmeasured items are *targets*, not claims; measured ones state the measurement:
-- Packed tarball `< 150 KB` (measured: ~104 KB with `npm pack --dry-run`, not yet enforced in CI), zero new runtime dependencies (verified).
+- Packed tarball `< 150 KB` — **missed**: `npm pack --dry-run` on v0.10.2 reports 304.5 kB (335 files); the earlier ~104 KB figure is out of date. Not enforced in CI. Zero new runtime dependencies (verified).
 - Measured (2026-11-26, [roadmap-gates.md](./docs/research/roadmap-gates.md)): `guard --changed` (full scan + changed-file filter; `scan` has no `--changed` flag) findings on changed files matched full-scan findings on 5/5 corpora (hono, zod, execa, fastify, commander.js), 3 seeded edits each, seed 20261129.
-- Measured (2026-11-26, [roadmap-gates.md](./docs/research/roadmap-gates.md)): warm `guard --changed` on a generated 1000-file repo (cache warmed by one full scan, 1 edited file, 7 runs) median 2777.5ms, p95 6933.1ms — **misses `< 2s` target**.
+- Measured (2026-11-26, [roadmap-gates.md](./docs/research/roadmap-gates.md)): warm `guard --changed` on a generated 1000-file repo (cache warmed by one full scan, 1 edited file, 7 runs) median 2777.5ms, p95 6933.1ms — **misses `< 2s` target** on that machine. A later re-measure on a different machine ([perf-r14.md](./docs/research/perf-r14.md), gate b, 1000-file synthetic project) passes (median < 2000 ms, p95 < 2500 ms), so the gate result depends on the machine and is not a repeatable CI check.
 - Measured (2026-11-26, [roadmap-gates.md](./docs/research/roadmap-gates.md)): `arch/import-cycle` reported 6 cycles across 5 real corpora (hono/zod/execa/fastify/commander.js); manual source audit found 0 false positives (6 TP, 0 FP, 0 unknown).
 - `unshit score .` on itself is Grade A (91 at v0.7.0; point-in-time, not CI-enforced).
 
@@ -71,10 +71,10 @@ To ensure `unshit` never turns into a slow MegaLinter/SonarQube clone:
    - Partitions findings into **disjoint file sets** across up to `N` (default 3) parallel `git worktree` sandboxes under `.unshit/wt/<run>-<n>`.
    - Serial `git apply --3way` integration into a staging branch; any conflict drops that worker's patch (never auto-resolves conflicts).
    - Compare-and-swap landing (aborts if `HEAD` moved), crash journal at `.unshit/runs/<id>.json`, and `unshit fix --abort` cleanup.
-2. **Out-of-Process Language Plugins** *(planned, not implemented: no `plugins[]` config key exists yet)*
+2. **Out-of-Process Language Plugins** *(partially implemented: opt-in `config.plugins[]` runs external validators such as `php-validator` and `shell-validator`, and scan runs them only with `--allow-plugins`; the `@unshit/detector-*` detector packages below do not exist yet)*
    - External packages (e.g. `@unshit/detector-rust`, `@unshit/detector-python`) invoked via `unshit.config.json` `plugins[]`, emitting normalized `Finding[]` JSON while keeping core `< 150 KB`.
 
 **Exit Criteria (`v0.4`)** — all items below are *targets*; no benchmark or fuzzer exists yet:
 - 8 disjoint findings finish `>= 2x` faster than serial.
 - 500 fuzzed runs produce `0` corrupted merges.
-- Core tarball remains `< 150 KB`.
+- Core tarball `< 150 KB` (currently 304.5 kB, see `v0.2` exit criteria; needs a new budget or a size cut).
