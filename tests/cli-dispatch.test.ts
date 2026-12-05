@@ -39,3 +39,10 @@ test('cli dispatch: a file as [path] exits 2 with a clear message, not a fatal E
     assert.doesNotMatch(r.stderr, /ENOTDIR|fatal/);
   }
 });
+
+test('cli dispatch: guard --changed with a file as [path] exits 2 with the same clear message', () => {
+  const r = run(['guard', join(ROOT, 'package.json'), '--changed', '--no-cache']);
+  assert.equal(r.status, 2);
+  assert.equal(r.stdout, '');
+  assert.match(r.stderr, /^unshit guard: path must be a directory, got a file: .*package\.json\n$/);
+});
