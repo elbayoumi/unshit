@@ -63,6 +63,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - `unshit structure [path]`: added 4-family structural pattern inference (`flat`, `layer-based`, `feature-based`, `directional-layered` with `fsd`, `clean-hexagonal`, `atomic-ui`, `mvc-layered`, `feature-modular` Rank-DAG presets) and non-blocking `ARCHITECTURE.md` advisor + fenced ```` ```unshit-arch ```` JSON contract compliance checking, including per-subpackage preset inference in monorepos.
 - `unshit notes [path]`: added opt-in (off by default) automatic local tool-observation recording (`structure/graph` `NOT ASSESSED`, `fix/ai-revert`) into `.unshit/feedback.jsonl` (`--enable-auto` / `--disable-auto` or interactive prompt), threshold-based GitHub issue prompt suggestions, and `--report` / `--submit [--yes]` to preview and (with explicit user permission) open a GitHub issue on `elbayoumi/unshit`.
 
+### Changed
+- `ROADMAP.md` now states the measured v0.10.2 pack size (304.5 kB, over the `< 150 KB` target), the machine-dependent result of the warm `guard --changed` latency gate, and that `config.plugins[]` validators exist behind `--allow-plugins`.
+
 ## [0.10.2] - 2026-12-02
 
 ### Security
