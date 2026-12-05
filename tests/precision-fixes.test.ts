@@ -53,6 +53,9 @@ test('react/god-file ignores Python tests/generated Dart and uses a higher polyg
   }, 'react/god-file');
   assert.equal(hits.length, 1);
   assert.match(hits[0]!, /huge\.py/);
+  // a non-React module is not described in hooks
+  assert.match(hits[0]!, /Oversized module \(800 lines; limit: 700 lines\)/);
+  assert.doesNotMatch(hits[0]!, /hooks/);
 });
 
 test('arch/import-cycle: Python `from . import sibling` does not create a package-level cycle', async () => {
