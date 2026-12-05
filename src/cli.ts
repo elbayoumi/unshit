@@ -67,6 +67,13 @@ export async function main(argv: string[]): Promise<number> {
     console.error(`Unknown command: ${cmd}. Run \`unshit help\`.`);
     return 2;
   }
+  // Validate --strict before any early handler runs, so commands such as
+  // `help`, `init` and `skills` cannot silently accept an option they ignore.
+  const strictScore = getFlag(rest, '--strict');
+  if (strictScore && cmd !== 'score') {
+    console.error('--strict is only supported by `unshit score`.');
+    return 2;
+  }
   const early = EARLY_HANDLERS[cmd];
   if (early) return early(rest);
 
@@ -92,11 +99,6 @@ export async function main(argv: string[]): Promise<number> {
   const targetStat = await stat(targetPath).catch(() => undefined);
   if (targetStat && !targetStat.isDirectory()) {
     console.error(`unshit ${cmd}: path must be a directory, got a file: ${targetPath}`);
-    return 2;
-  }
-  const strictScore = getFlag(rest, '--strict');
-  if (strictScore && cmd !== 'score') {
-    console.error('--strict is only supported by `unshit score`.');
     return 2;
   }
   let guardScope: GuardScope | undefined;
