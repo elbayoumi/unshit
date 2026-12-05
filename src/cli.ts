@@ -42,7 +42,7 @@ function printHelp(): number {
     '',
     'Commands:',
     '  scan [path]    Read-only AST/CSS/clone/slop scan (--format human|json|sarif|markdown, --fail-on error|warn|info, --deep, --no-cache, --allow-plugins)',
-    '  score [path]   Compute 0-100 codebase health score (--no-cache)',
+    '  score [path]   Compute 0-100 codebase health score (--strict for an absolute finding penalty, --no-cache)',
     '  hotspots [path] Rank files by churn and finding density (--since 90.days, --top 10, --json, --no-cache)',
     '  structure [path] Diagnose project directory/module health (archetype, layout, cycles, boundary leaks, verdict, --fail-on error|warn|info, --no-cache)',
     '  pin [path]     Capture unshit.baseline.json characterization snapshot (--no-cache)',
@@ -65,6 +65,13 @@ export async function main(argv: string[]): Promise<number> {
 
   if (!VALID_COMMANDS.has(cmd)) {
     console.error(`Unknown command: ${cmd}. Run \`unshit help\`.`);
+    return 2;
+  }
+  // Validate --strict before any early handler runs, so commands such as
+  // `help`, `init` and `skills` cannot silently accept an option they ignore.
+  const strictScore = getFlag(rest, '--strict');
+  if (strictScore && cmd !== 'score') {
+    console.error('--strict is only supported by `unshit score`.');
     return 2;
   }
   const early = EARLY_HANDLERS[cmd];
@@ -123,7 +130,7 @@ export async function main(argv: string[]): Promise<number> {
   const { runScan } = await import('./core/scanner.js');
   const scan = await runScan(targetDir, config, [], { noCache, deep, onlyFiles, allowPlugins });
   const { computeScore } = await import('./core/scorer.js');
-  const score = computeScore(scan.files, scan.findings);
+  const score = computeScore(scan.files, scan.findings, { strict: strictScore });
 
   const handler = SCAN_HANDLERS[cmd]!;
   const exitCode = await handler({ rest, targetDir, config, scan, score, format, guardScope });
