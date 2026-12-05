@@ -58,6 +58,22 @@ test('a scanned language with no import parser is named in the NOT ASSESSED reas
   assert.deepEqual(verdict.graph.ungraphed, { '.go': 10 });
 });
 
+test('assets added to include are not counted as code files', async () => {
+  const files: Record<string, string> = {
+    'src/a.ts': "import { b } from './b.js';\nexport const a = b;\n",
+    'src/b.ts': 'export const b = 1;\n',
+  };
+  for (let i = 0; i < 20; i++) {
+    files[`public/logo${i}.png`] = 'x';
+    files[`public/font${i}.woff2`] = 'x';
+  }
+  const verdict = await verdictFor(files, ['.png', '.woff2']);
+  assert.equal(verdict.graph.totalCodeFiles, 2);
+  assert.equal(verdict.graph.graphedFiles, 2);
+  assert.equal(verdict.graph.ungraphed, undefined);
+  assert.equal(verdict.verdict, 'HEALTHY');
+});
+
 test('ungraphedByExt and describeUngraphed ignore non-code files and sort by count', () => {
   const entries = [
     { relPath: 'a.ts', ext: '.ts' },
