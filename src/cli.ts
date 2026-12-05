@@ -42,7 +42,7 @@ function printHelp(): number {
     '',
     'Commands:',
     '  scan [path]    Read-only AST/CSS/clone/slop scan (--format human|json|sarif|markdown, --fail-on error|warn|info, --deep, --no-cache, --allow-plugins)',
-    '  score [path]   Compute 0-100 codebase health score (--no-cache)',
+    '  score [path]   Compute 0-100 codebase health score (--strict for an absolute finding penalty, --no-cache)',
     '  hotspots [path] Rank files by churn and finding density (--since 90.days, --top 10, --json, --no-cache)',
     '  structure [path] Diagnose project directory/module health (archetype, layout, cycles, boundary leaks, verdict, --fail-on error|warn|info, --no-cache)',
     '  pin [path]     Capture unshit.baseline.json characterization snapshot (--no-cache)',
@@ -85,13 +85,9 @@ export async function main(argv: string[]): Promise<number> {
   }
   const format = rawFormat as OutputFormat;
   const noCache = getFlag(rest, '--no-cache');
-  // Reject a file target before any command work, so `guard --changed` reports the
-  // same clear message instead of failing later while preparing its scope.
-  const targetPath = getTargetPath(rest);
-  const { stat } = await import('node:fs/promises');
-  const targetStat = await stat(targetPath).catch(() => undefined);
-  if (targetStat && !targetStat.isDirectory()) {
-    console.error(`unshit ${cmd}: path must be a directory, got a file: ${targetPath}`);
+  const strictScore = getFlag(rest, '--strict');
+  if (strictScore && cmd !== 'score') {
+    console.error('--strict is only supported by `unshit score`.');
     return 2;
   }
   let guardScope: GuardScope | undefined;
@@ -111,7 +107,13 @@ export async function main(argv: string[]): Promise<number> {
       return 3;
     }
   }
-  const targetDir = guardScope?.targetDir ?? targetPath;
+  const targetDir = guardScope?.targetDir ?? getTargetPath(rest);
+  const { stat } = await import('node:fs/promises');
+  const targetStat = await stat(targetDir).catch(() => undefined);
+  if (targetStat && !targetStat.isDirectory()) {
+    console.error(`unshit ${cmd}: path must be a directory, got a file: ${targetDir}`);
+    return 2;
+  }
   const { loadConfig } = await import('./config.js');
   const config = await loadConfig(targetDir);
 
@@ -123,7 +125,7 @@ export async function main(argv: string[]): Promise<number> {
   const { runScan } = await import('./core/scanner.js');
   const scan = await runScan(targetDir, config, [], { noCache, deep, onlyFiles, allowPlugins });
   const { computeScore } = await import('./core/scorer.js');
-  const score = computeScore(scan.files, scan.findings);
+  const score = computeScore(scan.files, scan.findings, { strict: strictScore });
 
   const handler = SCAN_HANDLERS[cmd]!;
   const exitCode = await handler({ rest, targetDir, config, scan, score, format, guardScope });
