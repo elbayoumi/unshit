@@ -12,7 +12,8 @@
 // through explicit entries in known-gaps.json (documented in KNOWN-GAPS.md).
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -170,10 +171,27 @@ function loadCases(suite) {
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/**
+ * `expected.json` is the label, not part of the project under test. Scanning it
+ * in place lets a manifest rule see a dependency name that only the label
+ * mentions, so each case is scanned from a copy without it. The fixtures and
+ * labels themselves are untouched.
+ */
 function scanCase(caseDir) {
+  const scratch = mkdtempSync(join(tmpdir(), 'unshit-frozen-'));
+  const target = join(scratch, 'case');
+  cpSync(caseDir, target, { recursive: true, filter: (src) => !/(^|[\\/])(expected\.json|\.unshit)$/.test(src) });
+  try {
+    return scanDir(target);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+function scanDir(caseDir) {
   let stdout;
   try {
-    stdout = execFileSync(process.execPath, [BIN, 'scan', caseDir, '--format', 'json'], {
+    stdout = execFileSync(process.execPath, [BIN, 'scan', caseDir, '--format', 'json', '--no-cache'], {
       cwd: REPO_ROOT,
       encoding: 'utf8',
       maxBuffer: 64 * 1024 * 1024,

@@ -505,3 +505,17 @@ node benchmark/r18/metrics.mjs --key <dir>/key.json --draw-second
 node benchmark/r18/metrics.mjs --key <dir>/key.json --primary <files> --second <files> [--third <files>]
 ```
 
+
+## 18. Default-output parity gate — `benchmark/parity/`
+
+- **Purpose:** prove that new opt-in features leave existing results alone. Records the exit code and a SHA-256 of `scan` (json, human), `score` and `pin` for all 188 frozen cases.
+- **Command:** `pnpm build && node benchmark/parity/run.mjs` (add `--only eval|holdout|hard-negatives` and `--slice a:b` to split a long run; `--update` re-records and needs a written reason in the PR).
+- **Prerequisites:** a built `dist/`. No network, no corpora.
+- **Outputs:** `benchmark/parity/snapshot.json`; exit 1 lists every differing case and command.
+- **Runtime:** about 1.5 s per case on one core, so several minutes for the full set.
+- **Note:** the pin baseline's `createdAt` is normalized; nothing else is.
+
+## 19. Standards rule cards — `benchmark/standards/`
+
+- **Purpose:** documents the rule cards and the opt-in `unshit standards` report. See `benchmark/standards/README.md`.
+- **Check:** `node --test dist/tests/standards-cards.test.js` after `pnpm build`.
