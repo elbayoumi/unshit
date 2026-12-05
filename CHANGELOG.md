@@ -13,6 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - AI agent worktrees now live in your cache directory (`$XDG_CACHE_HOME` or `~/.cache`, under `unshit/wt`) instead of `.unshit/wt` inside the project, so an agent cannot reach your files by walking up from its directory. This reduces the risk; it is not a sandbox. A verify command that relied on finding files above the project no longer sees them. Worktrees left in `.unshit/wt` by earlier releases are still removed.
 - Changes that `fix --swarm --apply` lands are left unstaged, for you to review with `git diff`.
 - Added the Round 4 performance report (`docs/DELIVERY_R4_REPORT_AR.md`) and `benchmark/perf-round4.mjs`, which alternates a baseline and a candidate build over 100 runs per case.
+- Added the Round 1 report for v0.10.2 (`docs/DELIVERY_R1_REPORT_V0102_AR.md`) and its harness in `benchmark/fix-round1/`; the old report is marked as superseded.
 
 ### Added
 - `unshit score --strict`: an opt-in absolute penalty on top of the density penalty, so a large codebase cannot dilute its findings into an A. The default score is byte-identical with or without the flag, and `--json` adds `strict` and `absolutePenalty` only when it is used.
