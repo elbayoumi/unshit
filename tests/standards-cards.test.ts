@@ -71,3 +71,14 @@ test('standards report: findings are attributed by language', () => {
   assert.equal(report.languages.find((l) => l.language === 'js-ts')!.rules.find((r) => r.ruleId === 'react/god-file')!.findings, 0);
   assert.equal(languageOf('Makefile'), 'other');
 });
+
+test('standards report: a disabled rule is not a zero', () => {
+  const report = buildStandardsReport([file('a.ts')], [] as Finding[], undefined, new Set(['react/god-file']));
+  const row = report.languages.find((l) => l.language === 'js-ts')!.rules.find((r) => r.ruleId === 'react/god-file')!;
+  assert.equal(row.status, 'disabled');
+  assert.equal(row.findings, null);
+  assert.match(row.basis, /turns this rule off/);
+  const other = report.languages.find((l) => l.language === 'js-ts')!.rules.find((r) => r.ruleId !== 'react/god-file')!;
+  assert.notEqual(other.status, 'disabled');
+  assert.ok(report.notes.some((n) => n.startsWith('disabled:')));
+});
