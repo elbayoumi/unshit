@@ -48,3 +48,29 @@ test('cli dispatch: scan --abort does not clean stale worktrees', async () => {
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('cli dispatch: a file as [path] exits 2 with a clear message, not a fatal ENOTDIR', () => {
+  for (const cmd of ['scan', 'score']) {
+    const r = run([cmd, join(ROOT, 'package.json'), '--no-cache']);
+    assert.equal(r.status, 2, cmd);
+    assert.equal(r.stdout, '');
+    assert.match(r.stderr, new RegExp(`^unshit ${cmd}: path must be a directory, got a file: .*package\\.json\n$`));
+    assert.doesNotMatch(r.stderr, /ENOTDIR|fatal/);
+  }
+});
+
+test('cli dispatch: guard --changed with a file as [path] exits 2 with the same clear message', () => {
+  const r = run(['guard', join(ROOT, 'package.json'), '--changed', '--no-cache']);
+  assert.equal(r.status, 2);
+  assert.equal(r.stdout, '');
+  assert.match(r.stderr, /^unshit guard: path must be a directory, got a file: .*package\.json\n$/);
+});
+
+test('cli dispatch: --strict is rejected by every command except score, including early handlers', () => {
+  for (const cmd of ['help', 'init', 'skills', 'notes']) {
+    const r = run([cmd, '--strict']);
+    assert.equal(r.status, 2, cmd);
+    assert.equal(r.stdout, '', cmd);
+    assert.equal(r.stderr, '--strict is only supported by `unshit score`.\n', cmd);
+  }
+});

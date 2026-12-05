@@ -12,20 +12,83 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - `unshit fix --swarm` runs a configured `verifyCommand` only with the new `--allow-verify` flag (`allowVerify: true` in the API); without it the run stops before changing anything.
 
 ### Added
+- `unshit score --strict`: an opt-in absolute penalty on top of the density penalty, so a large codebase cannot dilute its findings into an A. The default score is byte-identical with or without the flag, and `--json` adds `strict` and `absolutePenalty` only when it is used.
+- README language-support matrix: what is scanned, graphed and rule-checked per language, and what `structure` reports for a language it cannot graph.
 - `unshit init --no-hook` skips installing the Claude Code hook.
 - A Claude Code plugin (PreToolUse guardrail and MCP server) that bundles its own CLI and TypeScript. The release workflow attaches it to the GitHub Release as a ZIP, separate from the npm package; marketplace install becomes available once a maintainer promotes that release.
 - The MCP server answers `ping`, resolves a missing or relative `root` against `CLAUDE_PROJECT_DIR`, and reports unknown methods, unknown tools and failed requests as errors while staying alive.
 
 ### Fixed
+- `structure` counts Rust files as graphed, so a Rust project is assessed on its real import graph instead of being withheld at a misleading ratio (the 45/97 code files report). When a scanned language has no import parser, the `NOT ASSESSED` reason names it (for example `Not graphed: 12 .go files.`) and `--json` exposes `graph.ungraphed`.
+- A file passed as `[path]` to `scan`, `score` and the other scan commands exits 2 with `path must be a directory, got a file: <path>` instead of crashing with `fatal: ENOTDIR ... unshit.config.json`.
+- The `react/god-file` message for Rust, Dart and Python modules no longer mentions hooks (`Oversized module (803 lines; limit: 700 lines)`). The rule id is unchanged so baselines and `disabledRules` keep working.
 - Hardened the read-only git calls used by PR review, hotspots and unused-file deletion checks. Deletions are skipped when the working-tree status cannot be read.
-- `guard --changed` scopes working-tree status to the requested directory. A modified or untracked file outside it can no longer bring a same-named file into scope.
-- `guard --changed --lines` and `pr` compare the merge base directly with the current files, so local edits that shift or undo committed lines are evaluated correctly. Staged files before the first commit are included, and failures reading the diff are reported.
 - Read-only commands no longer run git filters, hooks or other commands configured by the scanned repository.
 - The `unshit_scan` and `unshit_score` MCP tools no longer write the project cache.
 - MCP file tools reject paths that resolve outside the project root, including through symlinks, before reading them.
 - `init --auto` validates generated plugins on temporary copies and no longer writes through symlinked paths.
 - `--abort` is now handled only by the `fix` command.
 - The CLI starts on Node versions that do not provide the module compile cache.
+
+## [0.11.1] - 2026-12-03
+
+### Fixed
+- `structure` measures import coverage per monorepo package so unresolved imports in one package cannot hide a confirmed boundary finding in another. Strict `--fail-on` distinguishes incomplete analysis from success.
+- `i18n/no-inline-ternary` recognizes paired RTL placement classes in JSX without suppressing user-facing localized text.
+- `scan` and `structure` reject invalid or missing `--fail-on` values before scanning.
+- `guard --changed` honors its comparison base, rejects invalid scopes, and correctly scopes changed lines even with Git's no-prefix diff configuration.
+
+## [0.11.0] - 2026-12-03
+
+### Added
+- `unshit skills [path]`: deterministic AI skills & agent-role detox command. Audits `.agents/skills/`, `.claude/skills/`, `.claude/agents/`, `AGENTS.md`, `CLAUDE.md`, and `opencode.json` for invalid frontmatter, stub skills, bloated skills, broken repository path references, unsynced `.claude/skills` splits, and overlapping descriptions, with a 0–100 score and `--fix [--apply]` safe sync.
+- `unshit structure [path]`: added 4-family structural pattern inference (`flat`, `layer-based`, `feature-based`, `directional-layered` with `fsd`, `clean-hexagonal`, `atomic-ui`, `mvc-layered`, `feature-modular` Rank-DAG presets) and non-blocking `ARCHITECTURE.md` advisor + fenced ```` ```unshit-arch ```` JSON contract compliance checking, including per-subpackage preset inference in monorepos.
+- `unshit notes [path]`: added opt-in (off by default) automatic local tool-observation recording (`structure/graph` `NOT ASSESSED`, `fix/ai-revert`) into `.unshit/feedback.jsonl` (`--enable-auto` / `--disable-auto` or interactive prompt), threshold-based GitHub issue prompt suggestions, and `--report` / `--submit [--yes]` to preview and (with explicit user permission) open a GitHub issue on `elbayoumi/unshit`.
+
+## [0.10.2] - 2026-12-02
+
+### Security
+- The `fix` dry-run preview no longer copies credential files (`.env*` except templates, `.npmrc`, `.netrc`, SSH keys and `.ssh`/`.aws`/`.gnupg` directories, `*.pem`, `*.key`, `*.p12`, `*.pfx`) into the temporary directory. It stops with a clear error, changing nothing, when the copy would exceed 1 GB, not counting or copying paths in `exclude` (`UNSHIT_PREVIEW_MAX_BYTES` overrides the limit).
+
+### Fixed
+- `guard --changed` scopes working-tree status to the requested directory. A modified or untracked file outside it can no longer bring a same-named file into scope.
+- `guard --changed --lines` and `pr` compare the merge base directly with the current files, so local edits that shift or undo committed lines are evaluated correctly. Staged files before the first commit are included, and failures reading the diff are reported.
+
+## [0.10.1] - 2026-12-02
+
+### Changed
+- `ts/no-explicit-any` reports `any` inside pure type positions (type aliases, interfaces, generic constraints and defaults, function and constructor types) and any `any` in type-test files (`test-d/`, `*.test-d.*`, `type-tests/`) at `info` severity with confidence 0.6, so type-heavy libraries that use `any` for variance-safe generics are no longer scored like value-level `any`.
+
+### Fixed
+- Benchmark scripts (`bench/`, `benchmark(s)/` at any depth, `*.bench.*`) and type-test files (`*.test-d.*`, `*.spec-d.*`, `type-tests/`) are entry points, so they are no longer reported as unused files or unused exports.
+- `db/query-in-loop` needs evidence of a database client for the Prisma-shaped `x.model.method()` pattern: calls on known `Map`/`Set`/array receivers (such as `cache.items.delete(k)`) are ignored, and a client-looking name in a file with no ORM import or client type is reported at confidence 0.55 instead of 0.95.
+- `fix --apply` keeps files that look like intentional scripts even when they export something: a `require.main === module` or `import.meta.main`/`import.meta.url` guard, `process.exit` or `process.stdin`. Benchmark and type-test paths are protected from deletion.
+
+## [0.10.0] - 2026-12-01
+
+### Changed
+- Less repeated work during a scan: duplicate-block detection groups token windows with an integer rolling hash instead of building a string per token, template-literal blanking in the tokenizer no longer splits whole files into characters, and the `tsconfig.json` lookup runs once per directory.
+- The default `storage` exclude is now `/storage`: it skips only a root `storage/` directory (Laravel), not every directory named `storage` such as `src/lib/storage/`. A leading `/` in any `exclude` entry now anchors it to the project root; bare names in a user config still match at any depth, as before. The hook, single-file scans and manifest discovery apply the same matching, so path excludes (`a/b`) now work there too.
+
+### Fixed
+- `fix --apply` no longer overwrites or deletes a file you changed after the scan. Files edited, added or removed since then are left alone, and the remaining fixes are planned from a fresh scan. That includes files behind a symlink that was added, removed or retargeted since the scan.
+- A `fix` dry run now previews every pass `--apply` would run, so it lists the follow-up patches and deletions it used to hide. Later passes run on a temporary copy of the project (installed dependencies are linked, not copied); `fix` writes nothing to your sources without `--apply`. `passes` can now be above 1 on a dry run.
+- `fix --apply` keeps files named only by `import x = require()`, an `import('./x').Type` type (in TypeScript or in JSDoc in JavaScript files), or `/// <reference path>`.
+- `fix --apply` keeps both files when one import could mean either (`Home.tsx` beside `Home/index.js`), as well as scripts that export nothing and Vitest workspace files.
+- Imports of a linked workspace package are followed when the scanned path itself goes through a symlink, and `fix --apply` no longer deletes or un-exports a file that a symlink inside the project leads to.
+- `fix --apply` keeps `export` on a name that another file re-exports by name, and on files that a `*` pattern in `package.json` `exports` publishes.
+- `fix --apply` no longer removes `export` from a statement declaring several names (`export const a = 1, b = 2`), from only some declarations of a merged name or overload, or from a module that differs from another only by extension (`x.ts` beside `x.js`).
+- Imports from `.vue`, `.svelte`, `.astro` and `.mdx` files, `require()`/`import` in compiled files that end with a `sourceMappingURL` comment, Docusaurus `@site/` paths and `import('./x').then((m) => m.name)` now count, so the files, exports and dependencies they use are no longer reported unused. `.astro`, `.mdx` and compiled files are read only for their imports; no rule reports on them.
+- `ts/unused-file` no longer reports files loaded without an import: files matched by a runner's glob or a loader's directory path (when at least half of the match is otherwise unreferenced), `node` commands and loader flags inside strings and Dockerfiles, Dockerfile `COPY` sources, relative paths under bundler `entry` keys, esbuild `name=path` entry points in package scripts, `path.join(__dirname, ...)` targets with literal segments, `<tool>.config.*` at a package root, and Docusaurus `src/theme` overrides.
+- `ts/unused-file`: Next.js `middleware`, `proxy`, `instrumentation` and `instrumentation-client` files and files a tool loads by name (`gatsby-*`, `ember-cli-build`, and test-runner configs such as `testem`, `karma`, `protractor`, `nightwatch` and `wdio`) are no longer reported, and Next.js conventions apply when `next` is listed in any dependency field.
+- `fix --apply` no longer removes a dependency that the scan's own evidence shows in use. When it does remove one, a `NOTE` names the lockfile to refresh; the lockfile is never edited.
+- `deps/unused-dependency`: a package is also in use when a script or `lint-staged` command runs its binary (including `webpack-cli` behind the `webpack` command), a `node_modules/<name>` path reaches it, an imported shared workspace config names it, a top-level `package.json` field or `/// <reference types>` names it, an ESLint config uses its short plugin name, a tool loads it implicitly (Vitest UI and coverage providers, `tslib`, Docusaurus packages and plugin/preset shorthands, a Prisma client generator, Next.js route files, `@size-limit/*`, `lint-staged`, `@react-email/ui`), or the package has style files that need it as compiler (`sass`, `sass-embedded`, `less`, `stylus`). A Next.js, Gatsby or Docusaurus project keeps `react` and `react-dom`.
+- `deps/unused-dependency`: a dependency that a used dependency lists in `peerDependencies` is no longer reported unused. Peer data is read from installed `node_modules/<name>/package.json` files (nothing is run; without `node_modules` there is no credit). An optional peer counts only with evidence: the dependency's entry file imports or requires it, or it is a style compiler and the package has files in that language. A `@types/x` package is still reported when `x` is credited only as a peer, unless `@types/x` is itself a peer.
+- `deps/unused-dependency`: an import now counts for the nearest `package.json` that declares the package. A copy declared elsewhere is reported unused, unless the importing package has no declaring ancestor (then every declaring package is credited) or only imports its own name. `node:` built-ins no longer count as the npm package of the same name.
+- `deps/unused-dependency`: a mention in a comment, or inside a longer name (`pg` in `pg-boss` or `@types/pg`), no longer counts as use, so some previously hidden findings now appear.
+- `ts/unused-export` / `ts/unused-type-export`: wildcard subpaths of a published package (`"./*"`) and explicit subpaths into nested build output now map back to their source files, so their exports count as public API. Private packages and test files are not treated as published.
+- `ts/unused-type-export`: files that are entries only by framework or runner convention no longer hide their type exports, and `*Props` types are no longer all skipped, so some previously hidden findings now appear.
+
 
 ## [0.9.0] - 2026-11-30
 
@@ -236,7 +299,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 - npm package metadata.
 
-[Unreleased]: https://github.com/elbayoumi/unshit/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/elbayoumi/unshit/compare/v0.11.1...HEAD
+[0.11.1]: https://github.com/elbayoumi/unshit/compare/v0.11.0...v0.11.1
+[0.11.0]: https://github.com/elbayoumi/unshit/compare/v0.10.2...v0.11.0
+[0.10.2]: https://github.com/elbayoumi/unshit/compare/v0.10.1...v0.10.2
+[0.10.1]: https://github.com/elbayoumi/unshit/compare/v0.10.0...v0.10.1
+[0.10.0]: https://github.com/elbayoumi/unshit/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/elbayoumi/unshit/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/elbayoumi/unshit/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/elbayoumi/unshit/compare/v0.6.0...v0.7.0

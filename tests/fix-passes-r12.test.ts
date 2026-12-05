@@ -26,14 +26,13 @@ async function fix(dir: string, apply: boolean) {
   return runFix(scan, { apply, ai: false });
 }
 
-test('fix reports passes: dry run is one pass, a cascading apply needs more, a converged tree needs one', async () => {
+test('fix reports passes: a dry run previews every pass of a cascading apply, a converged tree needs one', async () => {
   await withTempProject(
     { 'src/lib.ts': 'export const dead = 1;\nexport type Dead = { x: number };\n' },
     async (dir) => {
       const dry = await fix(dir, false);
-      assert.equal(dry.passes, 1);
-
       const first = await fix(dir, true);
+      assert.equal(dry.passes, first.passes);
       assert.ok(first.passes >= 2, `expected >= 2 passes, got ${first.passes}`);
 
       const second = await fix(dir, true);

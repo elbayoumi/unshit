@@ -96,6 +96,12 @@ export interface DetectorContext {
   config: UnshitConfig;
   files: FileEntry[];
   manifests?: string[];
+  /**
+   * Files no rule reports on whose imports still show a package is used:
+   * compiled bundles and .vue/.svelte/.astro components outside `include`
+   * (their `sourceFile` holds only the script blocks).
+   */
+  usageSources?: FileEntry[];
 }
 
 export interface Detector {
@@ -112,6 +118,10 @@ export interface Detector {
 export interface ScoreBreakdown {
   score: number;
   grade: 'A' | 'B' | 'C' | 'D' | 'F';
+  /** Present only for `score --strict`. */
+  strict?: boolean;
+  /** Points the strict absolute penalty removed, present only for `score --strict`. */
+  absolutePenalty?: number;
   totalFiles: number;
   totalLines: number;
   totalFindings: number;

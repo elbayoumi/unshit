@@ -5,6 +5,7 @@ import {
   pathTokenInLine, KNOWN_EXT,
 } from './util.mjs';
 import { reexportClosure, resolveSpec } from './model.mjs';
+import { resolvedPathReferences } from './paths.mjs';
 
 function defaultMemberAccess(raw) {
   return /\b(?:require\s*\(\s*['"][^'"]+['"]\s*\)|import\s*\([^)]*\))\s*\.\s*default\b/.test(raw);
@@ -121,6 +122,10 @@ function classifyUnusedFile(project, finding) {
     const line = project.packageRaw?.text.split('\n').findIndex((l) => l.includes(file.replace(/^\.\//, ''))) + 1 || 1;
     referenced.push(evidence('package.json', line, `entry point: ${file}`));
   }
+  // Nested-package-relative paths, `name=path` entries and multi-argument
+  // `path.join(__dirname, ...)` / `path.resolve(import.meta.dirname, ...)`
+  // references resolved to this exact corpus file (no basename-only matching).
+  referenced.push(...resolvedPathReferences(project, file));
   if (referenced.length > 0) {
     return verdict(project, finding, 'CONTRADICTED', referenced.slice(0, 5), `Resolved import/reference to \`${file}\``);
   }
@@ -144,6 +149,71 @@ function classifyUnusedFile(project, finding) {
 }
 
 const DEP_SECTIONS = new Set(['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']);
+
+// Command binaries invoked in package scripts that require a companion package
+// which is NOT named in any script and NOT imported. We can prove, from text,
+// that the command runs in the package scope; the companion requirement is
+// well-known tooling semantics, so the verdict stays UNSURE, never CONFIRMED.
+//
+// Justification (no node_modules needed):
+//   * `webpack` (webpack v5) ships no usable CLI itself; its `webpack` bin
+//     delegates to `webpack-cli`, which must be installed. v5 explicitly
+//     errors with "CLI for webpack must be installed." when `webpack-cli` is
+//     absent. So `webpack-cli` is used whenever `webpack` runs in scope.
+//   * `webpack serve` (webpack-cli) delegates dev-server serving to
+//     `webpack-dev-server`, which must be installed; `webpack-dev-server`
+//     itself is not a substring of `webpack`/`webpack-cli` scripts.
+const COMMAND_COMPANIONS = [
+  { command: 'webpack', companions: ['webpack-cli'], reason: '`webpack` command needs companion package `webpack-cli`' },
+  { command: 'webpack serve', companions: ['webpack-dev-server'], reason: '`webpack serve` needs companion package `webpack-dev-server`' },
+];
+
+function escapeRe(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// Word-boundary match for an invoked command; `webpack` does not match
+// `webpack-cli`, `webpack-dev-server`, `webpack.config`, `npx-webpack`, etc.
+// `webpack serve` (two words) matches with flexible inner whitespace.
+function commandInvoked(script, command) {
+  const escaped = escapeRe(command).replace(/\\s\+/g, '\\s+').replace(/\s+/g, '\\s+');
+  const re = new RegExp(`(?<![A-Za-z0-9_@/.-])${escaped}(?![A-Za-z0-9_@/.-])`);
+  return re.test(script);
+}
+
+// package.json `scripts` entries of every manifest inside the package scope.
+function scriptsInScope(project, dir) {
+  const out = [];
+  for (const f of project.files) {
+    if (!inScope(f.path, dir) || !f.path.endsWith('package.json')) continue;
+    let parsed;
+    try { parsed = JSON.parse(f.text); } catch { continue; }
+    const scripts = parsed?.scripts;
+    if (!scripts || typeof scripts !== 'object') continue;
+    const lines = f.text.split('\n');
+    for (const [key, value] of Object.entries(scripts)) {
+      if (typeof value !== 'string') continue;
+      const line = lines.findIndex((l) => l.includes(`"${key}"`)) + 1 || 1;
+      out.push({ file: f.path, line, key, value });
+    }
+  }
+  return out;
+}
+
+// Evidence that a companion package `name` is required by a command that is
+// provably invoked in package scripts inside the package scope.
+function commandCompanionEvidence(project, dir, name) {
+  const out = [];
+  const scripts = scriptsInScope(project, dir);
+  for (const { command, companions, reason } of COMMAND_COMPANIONS) {
+    if (!companions.includes(name)) continue;
+    for (const s of scripts) {
+      if (!commandInvoked(s.value, command)) continue;
+      out.push({ ...evidence(s.file, s.line, `"${s.key}": "${s.value}"`), reason });
+    }
+  }
+  return out;
+}
 
 function manifestScope(finding) {
   if (!finding.file.endsWith('package.json')) return { dir: '', manifestPath: 'package.json' };
@@ -214,6 +284,10 @@ function classifyUnusedDependency(project, finding) {
   const weak = linesOf(project, token, { includeComments: true }).filter((e) => weakFiles.has(e.file));
   if (weak.length > 0) {
     return verdict(project, finding, 'UNSURE', weak.slice(0, 5), `Package \`${name}\` appears only in text (comment/doc/lockfile) in its scope`);
+  }
+  const companion = commandCompanionEvidence(project, dir, name);
+  if (companion.length > 0) {
+    return verdict(project, finding, 'UNSURE', companion.slice(0, 5), `Package \`${name}\` is not named in scope, but ${companion[0].reason}; a command in scripts implies it is needed (not literal text proof, so UNSURE)`);
   }
   return verdict(project, finding, 'CONFIRMED', [], `Name \`${name}\` appears nowhere outside its ${dir ? `\`${dir}/package.json\` declaration` : 'package.json declaration'}`);
 }

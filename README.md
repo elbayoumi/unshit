@@ -16,6 +16,8 @@
 npx unshit score .
 ```
 
+<img src="https://raw.githubusercontent.com/elbayoumi/unshit/main/docs/demo.gif" alt="unshit score and scan running on the hono repository" width="900">
+
 [Quick Start](#quick-start) · [CLI](#cli-reference) · [Rules](#built-in-rules) · [CI & Agents](#ci--ai-agent-integration) · [Changelog](./CHANGELOG.md)
 
 </div>
@@ -107,6 +109,25 @@ npx unshit fix . --apply --ai --runner opencode --model opencode/big-pickle
 
 ---
 
+## Language support
+
+`unshit` is deterministic and language-aware. This is exactly what it does per language today, and what it does not do.
+
+| Language | Scanned by default | Import graph (`structure`, cycles, dead code) | Rules |
+|---|---|---|---|
+| TypeScript / JavaScript (`.ts .tsx .mts .cts .js .jsx .mjs .cjs`) | Yes | Yes, through `tsconfig`/`package.json` paths | Full set: `ts/*`, `code/*`, `react/god-file`, `arch/*`, `structure/*`, `slop/*` |
+| Vue / Svelte / Astro (`.vue .svelte .astro`) | Yes | `<script>` blocks only; template and styles are not analyzed | JS/TS rules inside script blocks |
+| MDX (`.mdx`) | Only if added to `include` | `<script>` blocks only | JS/TS rules inside script blocks |
+| Rust (`.rs`) | Yes | Yes: `mod`, `use crate::/super::/self::` | `react/god-file` (line count only), `rust/no-unwrap`, clone and duplicate-block detection |
+| Python (`.py`) | Yes | Yes: absolute and relative package imports | `react/god-file` (line count only), `python/no-bare-except`, clone and duplicate-block detection |
+| Dart (`.dart`) | Yes | Yes: `import`/`export` through `pubspec` | `react/god-file` (line count only), `dart/no-dynamic-or-print`, clone and duplicate-block detection |
+| CSS / SCSS | Yes | Not applicable | `css/*` |
+| Anything else (`.go`, `.rb`, `.php`, …) | Only if you add the extension to `include` | No parser | No rules. `structure` says so instead of guessing: the `NOT ASSESSED` reason names the files it could not graph (`Not graphed: 12 .go files.`) and `--json` reports them under `graph.ungraphed` |
+
+Scoring is density-based by default, so a large codebase dilutes its findings and can still reach a high grade. `unshit score --strict` adds an absolute penalty on top of the density penalty: the same findings keep a project out of the A band regardless of size. The default score is unchanged by `--strict`, so existing scores and baselines do not move unless you pass the flag.
+
+---
+
 ## CLI Reference
 
 | Command | Description | Key Options |
@@ -114,7 +135,7 @@ npx unshit fix . --apply --ai --runner opencode --model opencode/big-pickle
 | `unshit init [path]` | One-command setup: `unshit.config.json`, Claude hook, and baseline pin | `--force`, `--auto`, `--no-hook` |
 | `unshit scan [path]` | Read-only AST, CSS, clone, and slop scan | `--format human\|json\|sarif\|markdown`, `--fail-on error\|warn\|info`, `--deep` |
 | `unshit context [path]` | Print (or `--write` into `AGENTS.md`) the deterministic project-rules block: archetype, layout, source roots, verify commands, unshit rule thresholds | `--write` |
-| `unshit score [path]` | Compute deterministic 0–100 health score (`Grade A–F`) | `--format human\|json` |
+| `unshit score [path]` | Compute deterministic 0–100 health score (`Grade A–F`) | `--format human\|json`, `--strict` (absolute finding penalty on top of density) |
 | `unshit hotspots [path]` | Rank files by churn and finding density | `--since 90.days`, `--top 10`, `--json` |
 | `unshit pin [path]` | Write `unshit.baseline.json` snapshot | — |
 | `unshit guard [path]` | Compare current scan against `unshit.baseline.json` | `--changed` (diff-only PR mode), `--lines` (changed lines only), `--base <ref>` |
@@ -191,6 +212,12 @@ Add `--record-activity` to the hook invocation to opt in to a local JSONL log at
 
 ### GitHub Actions (`unshit guard`)
 
+For changed lines only, use `unshit guard . --changed --base origin/main --lines`.
+Omit `--base` to compare against `HEAD`. The legacy
+`unshit guard . --changed origin/main` form is accepted when the target
+path comes first. A bad invocation exits 2; an unreadable Git scope exits 3
+instead of passing.
+
 ```yaml
 name: Codebase Detox Guard
 on: [pull_request]
@@ -249,6 +276,10 @@ has been promoted; until then, build it with `scripts/build-plugin.mjs` and run
 `claude --plugin-dir <out>/plugin`. Once promoted, install with
 `claude plugin marketplace add elbayoumi/unshit` then
 `claude plugin install unshit@unshit`. See [plugin/README.md](./plugin/README.md).
+
+Browse the server's tools and quality score on its [Glama listing](https://glama.ai/mcp/servers/elbayoumi/unshit), or test it online with [MCP Inspector](https://glama.ai/mcp/inspector).
+
+[![unshit MCP server](https://glama.ai/mcp/servers/elbayoumi/unshit/badges/score.svg)](https://glama.ai/mcp/servers/elbayoumi/unshit)
 
 ---
 

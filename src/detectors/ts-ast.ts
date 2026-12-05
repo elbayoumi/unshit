@@ -59,6 +59,21 @@ function isTimerCall(expr: TS.LeftHandSideExpression): string | null {
   return null;
 }
 
+const TYPE_TEST_FILE_RE = /(^|\/)(test-d|type-tests?|types-tests?)\/|\.(test-d|spec-d)\.[cm]?tsx?$/i;
+
+function isTypeLevelAny(node: TS.Node): boolean {
+  for (let cur: TS.Node | undefined = node.parent; cur; cur = cur.parent) {
+    if (ts.isTypeAliasDeclaration(cur) || ts.isInterfaceDeclaration(cur) || ts.isTypeParameterDeclaration(cur)) return true;
+    if (ts.isFunctionTypeNode(cur) || ts.isConstructorTypeNode(cur) || ts.isConditionalTypeNode(cur)) return true;
+    // A value-level declaration or expression ends the climb: `any` there is a real escape hatch.
+    if (ts.isParameter(cur) && cur.parent && (ts.isFunctionTypeNode(cur.parent) || ts.isConstructorTypeNode(cur.parent)
+      || ts.isMethodSignature(cur.parent) || ts.isCallSignatureDeclaration(cur.parent)
+      || ts.isConstructSignatureDeclaration(cur.parent))) continue;
+    if (ts.isStatement(cur) || ts.isExpression(cur) || ts.isParameter(cur) || ts.isPropertyDeclaration(cur)) return false;
+  }
+  return false;
+}
+
 function checkAny(file: FileEntry, sf: TS.SourceFile, node: TS.Node, out: Finding[]): void {
   if (node.kind !== ts.SyntaxKind.AnyKeyword) return;
   const parent = node.parent;
@@ -76,13 +91,20 @@ function checkAny(file: FileEntry, sf: TS.SourceFile, node: TS.Node, out: Findin
     countRefs(catchClause.block);
     fixability = refs === 0 ? 'safe' : 'ai';
   }
+  // `any` inside a pure type (a type alias, interface, generic constraint or default, or a function
+  // type) is the standard way to write variance-safe generic utilities, e.g. `(...args: any[]) => any`
+  // or `T extends any[]`. It is reported at info level so type-heavy libraries are not penalised like
+  // value-level `any`, which silences the checker on real data.
+  // Type-test files (`test-d/`, `*.test-d.ts`, `type-tests/`) pass `any` on purpose to check how a type
+  // behaves with it, so it is never a typing shortcut there.
+  const typeLevel = TYPE_TEST_FILE_RE.test(file.relPath) || isTypeLevelAny(node);
   out.push({
     ruleId: 'ts/no-explicit-any',
     category: 'types',
     tier: 'structural',
-    severity: 'warn',
-    fixability,
-    confidence: 0.98,
+    severity: typeLevel ? 'info' : 'warn',
+    fixability: typeLevel ? 'ai' : fixability,
+    confidence: typeLevel ? 0.6 : 0.98,
     file: file.relPath,
     span: spanOf(sf, node),
     message: 'Avoid explicit `any`; use `unknown` or a concrete type.',
@@ -109,7 +131,29 @@ function checkDoubleCast(file: FileEntry, sf: TS.SourceFile, node: TS.Node, out:
 
 const I18N_COND_RE = /^(?:!?\s*(?:isAr|isArabic|isEn|isEnglish|isRtl)|(?:[a-zA-Z_$][\w$.]*\.)?(?:language|lang|locale)\s*(?:===|!==)\s*['"](?:ar|en)['"])$/;
 
+function isDirectionalClassTernary(node: TS.ConditionalExpression): boolean {
+  if (!ts.isStringLiteral(node.whenTrue) || !ts.isStringLiteral(node.whenFalse)) return false;
+  let parent: TS.Node | undefined = node.parent;
+  while (parent && (ts.isParenthesizedExpression(parent) || ts.isTemplateSpan(parent) || ts.isTemplateExpression(parent))) {
+    parent = parent.parent;
+  }
+  if (!parent || !ts.isJsxExpression(parent) || !parent.parent || !ts.isJsxAttribute(parent.parent)
+    || parent.parent.name.getText() !== 'className') return false;
+
+  // Match actual paired placement utilities, not arbitrary text labels or locale names.
+  const leftRight = /^(-?)(left|right|ml|mr|pl|pr|text-left|text-right)(-[a-z0-9./]+)?$/;
+  const one = leftRight.exec(node.whenTrue.text);
+  const two = leftRight.exec(node.whenFalse.text);
+  if (!one || !two) return false;
+  const opposites: Record<string, string> = {
+    left: 'right', right: 'left', ml: 'mr', mr: 'ml', pl: 'pr', pr: 'pl',
+    'text-left': 'text-right', 'text-right': 'text-left',
+  };
+  return one[1] === two[1] && one[3] === two[3] && opposites[one[2]!] === two[2];
+}
+
 function isUiLayoutOrToggleTernary(node: TS.ConditionalExpression, sf: TS.SourceFile): boolean {
+  if (isDirectionalClassTernary(node)) return true;
   const whenTrue = node.whenTrue.getText(sf).trim();
   const whenFalse = node.whenFalse.getText(sf).trim();
   if (/^<Chevron|^<Arrow/.test(whenTrue) || /^<Chevron|^<Arrow/.test(whenFalse)) return true;

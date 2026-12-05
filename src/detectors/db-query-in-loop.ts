@@ -268,6 +268,70 @@ function normalizeQuery(node: ts.Node, sf: ts.SourceFile): QueryDescriptor | nul
   return null;
 }
 
+const ORM_MODULE_RE = /^(?:@prisma\/|\.prisma\/|typeorm$|drizzle-orm(?:\/|$)|@mikro-orm\/|sequelize$|kysely$|knex$)/;
+const ORM_REFERENCE_RE = /\bPrismaClient\b|\bPrismaService\b|\bDataSource\b|\bEntityManager\b|\bdrizzle\s*\(/;
+const CLIENT_NAME_RE = /^(?:this\.)?(?:prisma|_prisma|db|_db|database|tx|trx|transaction|client|orm|manager|dataSource|conn|connection)$|prisma|database/i;
+
+/** True when the file imports an ORM package or names an ORM client type. */
+function fileUsesOrm(sf: ts.SourceFile): boolean {
+  for (const stmt of sf.statements) {
+    if (ts.isImportDeclaration(stmt) && ts.isStringLiteral(stmt.moduleSpecifier)
+      && ORM_MODULE_RE.test(stmt.moduleSpecifier.text)) return true;
+  }
+  return ORM_REFERENCE_RE.test(sf.text) || /require\(\s*['"](?:@prisma\/client|typeorm|drizzle-orm)/.test(sf.text);
+}
+
+/** Leftmost text of a receiver chain: `this.prisma.user` -> `this.prisma`, `cache.items` -> `cache`. */
+function clientRoot(expr: ts.Expression, sf: ts.SourceFile): string {
+  const parts: string[] = [];
+  let cur: ts.Expression = expr;
+  for (;;) {
+    if (ts.isPropertyAccessExpression(cur)) {
+      parts.unshift(cur.name.text);
+      cur = cur.expression;
+    } else if (ts.isCallExpression(cur) || ts.isNonNullExpression(cur) || ts.isParenthesizedExpression(cur)) {
+      cur = cur.expression;
+    } else break;
+  }
+  const head = cur.getText(sf);
+  return head === 'this' ? `this.${parts[0] ?? ''}` : head;
+}
+
+/** Names bound to `new Map/Set/WeakMap/...` anywhere in the file: never a database client. */
+function collectionNames(sf: ts.SourceFile): Set<string> {
+  const names = new Set<string>();
+  const visit = (node: ts.Node): void => {
+    if ((ts.isVariableDeclaration(node) || ts.isPropertyDeclaration(node)) && ts.isIdentifier(node.name)) {
+      const init = node.initializer;
+      const typeText = node.type?.getText(sf) ?? '';
+      if ((init && ts.isNewExpression(init) && /^(?:Weak)?(?:Map|Set)$|^Array$/.test(init.expression.getText(sf)))
+        || /^(?:Readonly)?(?:Weak)?(?:Map|Set)\b|\[\]$/.test(typeText)) names.add(node.name.text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return names;
+}
+
+/**
+ * How sure we are the call targets a database. Prisma's `<x>.<model>.<method>` shape also matches
+ * `cache.items.delete(k)`, so a receiver that is a known collection is rejected, and without an ORM
+ * import or client type in the file the receiver name alone gives low confidence.
+ */
+function clientEvidence(call: ts.CallExpression | ts.TaggedTemplateExpression, desc: QueryDescriptor,
+  sf: ts.SourceFile, orm: boolean, collections: Set<string>): 'strong' | 'weak' | 'none' {
+  if (desc.kind === 'raw' || desc.orm !== 'prisma') return orm ? 'strong' : 'weak';
+  const callee = ts.isCallExpression(call) ? call.expression : undefined;
+  if (!callee || !ts.isPropertyAccessExpression(callee)) return 'weak';
+  const modelAccess = callee.expression;
+  if (!ts.isPropertyAccessExpression(modelAccess)) return 'none';
+  const root = clientRoot(modelAccess.expression, sf);
+  const rootName = root.replace(/^this\./, '');
+  if (collections.has(rootName) || collections.has(modelAccess.name.text)) return 'none';
+  if (orm) return 'strong';
+  return CLIENT_NAME_RE.test(root) ? 'weak' : 'none';
+}
+
 function findingMessage(desc: QueryDescriptor): string {
   return `${desc.orm} ${desc.kind} query (${desc.target}) runs inside a loop; batch outside the loop or use a single bulk/in-query where possible.`;
 }
@@ -284,19 +348,22 @@ export const dbQueryInLoopDetector: Detector = {
     for (const file of ctx.files) {
       if (!file.sourceFile || /\.d\.ts$/.test(file.relPath) || isTestFile(file.relPath)) continue;
       const sf = file.sourceFile;
+      const orm = fileUsesOrm(sf);
+      const collections = collectionNames(sf);
 
       const visit = (node: ts.Node): void => {
         const desc = normalizeQuery(node, sf);
         if (desc) {
           const loop = findLoopContext(node);
-          if (loop) {
+          const evidence = loop ? clientEvidence(node as ts.CallExpression, desc, sf, orm, collections) : 'none';
+          if (loop && evidence !== 'none') {
             findings.push({
               ruleId: this.id,
               category: this.category,
               tier: this.tier,
               severity: this.severity,
               fixability: 'manual',
-              confidence: loop.earlyReturn ? 0.8 : 0.95,
+              confidence: evidence === 'weak' ? 0.55 : loop.earlyReturn ? 0.8 : 0.95,
               file: file.relPath,
               span: spanOf(sf, node),
               message: findingMessage(desc),
