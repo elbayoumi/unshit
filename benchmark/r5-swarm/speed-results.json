@@ -1,0 +1,61 @@
+{
+ "raw": {
+  "1": [
+   {
+    "ms": 17727,
+    "applied": 8,
+    "code": 0
+   },
+   {
+    "ms": 17636,
+    "applied": 8,
+    "code": 0
+   },
+   {
+    "ms": 17734,
+    "applied": 8,
+    "code": 0
+   },
+   {
+    "ms": 17658,
+    "applied": 8,
+    "code": 0
+   },
+   {
+    "ms": 17700,
+    "applied": 8,
+    "code": 0
+   }
+  ],
+  "8": [
+   {
+    "ms": 2783,
+    "applied": 8,
+    "code": 0
+   },
+   {
+    "ms": 2726,
+    "applied": 8,
+    "code": 0
+   },
+   {
+    "ms": 2820,
+    "applied": 8,
+    "code": 0
+   },
+   {
+    "ms": 2738,
+    "applied": 8,
+    "code": 0
+   },
+   {
+    "ms": 2775,
+    "applied": 8,
+    "code": 0
+   }
+  ]
+ },
+ "medianSerial": 17700,
+ "medianParallel": 2775,
+ "speedup": 6.378378378378378
+}

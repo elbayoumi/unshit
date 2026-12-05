@@ -1,8 +1,10 @@
 #!/usr/bin/env node
-import { enableCompileCache } from 'node:module';
+import * as moduleNs from 'node:module';
 
 try {
-  enableCompileCache();
+  if (typeof moduleNs.enableCompileCache === 'function') {
+    moduleNs.enableCompileCache();
+  }
 } catch {
   /* Node < 22.8 or unsupported environment; ignore. */
 }

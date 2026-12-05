@@ -5,16 +5,53 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Security
+- Hardened the read-only git calls used by PR review, hotspots and unused-file deletion checks. Deletions are skipped when the working-tree status cannot be read.
+- Read-only commands no longer run git filters, hooks or other commands configured by the scanned repository.
+- MCP file tools reject paths that resolve outside the project root, including through symlinks, before reading them.
+- `init --auto` validates generated plugins on temporary copies and no longer writes through symlinked paths.
+
+### Changed
+- `unshit hook` now runs `config.plugins[]` only when `--allow-plugins` is on the hook command itself, matching `scan`. To keep plugin checks in the hook, add the flag to the hook command in your own Claude Code settings, for repositories you trust.
+- `unshit init` now writes the hook command `unshit hook --stdin` instead of an `npx` command, so it needs a global install (`npm install -g unshit`). Re-running `init` migrates an existing unshit hook, keeps its `--allow-plugins` / `--no-cache` flags and leaves a single hook entry.
+- The bundled OpenCode integration calls `unshit hook --stdin` instead of `npx`, so it needs the same global install.
+- `unshit fix --swarm` runs a configured `verifyCommand` only with the new `--allow-verify` flag (`allowVerify: true` in the API); without it the run stops before changing anything.
+- AI agent worktrees now live in your cache directory (`$XDG_CACHE_HOME` or `~/.cache`, under `unshit/wt`) instead of `.unshit/wt` inside the project, so an agent cannot reach your files by walking up from its directory. This reduces the risk; it is not a sandbox. A verify command that relied on finding files above the project no longer sees them. Worktrees left in `.unshit/wt` by earlier releases are still removed.
+- Changes that `fix --swarm --apply` lands are left unstaged, for you to review with `git diff`.
+- Added the Round 4 performance report (`docs/DELIVERY_R4_REPORT_AR.md`) and `benchmark/perf-round4.mjs`, which alternates a baseline and a candidate build over 100 runs per case.
+- Added the Round 1 report for v0.10.2 (`docs/DELIVERY_R1_REPORT_V0102_AR.md`) and its harness in `benchmark/fix-round1/`; the old report is marked as superseded.
+- Added the Round 3 report for v0.10.2 (`docs/DELIVERY_R3_REPORT_AR.md`), its labels (`docs/research/r3-holdout-labels.json`) and the round 18 re-check script (`benchmark/r3-relabel/`). No detector changed.
+
 ### Added
+- Scans report an Express child router (`express.Router()`) that reads a parent route parameter it does not receive because `mergeParams` is not set (see `docs/express-router-parent-param.md`).
 - `unshit score --strict`: an opt-in absolute penalty on top of the density penalty, so a large codebase cannot dilute its findings into an A. The default score is byte-identical with or without the flag, and `--json` adds `strict` and `absolutePenalty` only when it is used.
 - README language-support matrix: what is scanned, graphed and rule-checked per language, and what `structure` reports for a language it cannot graph.
+- `unshit init --no-hook` skips installing the Claude Code hook.
+- A Claude Code plugin (PreToolUse guardrail and MCP server) that bundles its own CLI and TypeScript. The release workflow attaches it to the GitHub Release as a ZIP, separate from the npm package; marketplace install becomes available once a maintainer promotes that release.
+- The MCP server answers `ping`, resolves a missing or relative `root` against `CLAUDE_PROJECT_DIR`, and reports unknown methods, unknown tools and failed requests as errors while staying alive.
 
 ### Fixed
 - `structure` counts Rust files as graphed, so a Rust project is assessed on its real import graph instead of being withheld at a misleading ratio (the 45/97 code files report). When a scanned language has no import parser, the `NOT ASSESSED` reason names it (for example `Not graphed: 12 .go files.`) and `--json` exposes `graph.ungraphed`.
-
-### Fixed
 - A file passed as `[path]` to `scan`, `score` and the other scan commands exits 2 with `path must be a directory, got a file: <path>` instead of crashing with `fatal: ENOTDIR ... unshit.config.json`.
 - The `react/god-file` message for Rust, Dart and Python modules no longer mentions hooks (`Oversized module (803 lines; limit: 700 lines)`). The rule id is unchanged so baselines and `disabledRules` keep working.
+- The `unshit_scan` and `unshit_score` MCP tools no longer write the project cache.
+- `--abort` is now handled only by the `fix` command.
+- The CLI starts on Node versions that do not provide the module compile cache.
+- `fix --swarm --apply` never resets or cleans your tree. If a patch cannot be applied (you edited a target file during the run), nothing is written. The old failure path ran `git checkout -- .` and `git clean -fd`; earlier releases did not reach it, because nothing was ever landed.
+- Two runs that find the same stale lock can no longer both take it.
+- `fix --ai` and `fix --swarm` stop and name the files when your tree changes while the agent is running. The agent is auto-approved and not sandboxed, so it can edit outside its worktree through an absolute path; unshit does not revert those edits.
+- `fix --ai` and `fix --swarm` with opencode start the agent in its worktree. opencode takes its project directory from `PWD`, which was inherited from your shell, so once it no longer hung (next entry) it would have edited your own files, even during a dry run. This does not confine the agent to the worktree.
+- `fix --ai` and `fix --swarm` close the agent's stdin. `opencode run` reads a piped stdin to the end before working, so with opencode 1.19.6 every attempt hung until the 180 s timeout and was reverted.
+- `fix --swarm --apply` now really lands the verified patches. It diffed the staging worktree against the index, which `git apply --3way` had already updated, so it saw an empty diff and reported files as applied while changing nothing.
+- A `.unshit/lock` left behind by a killed run no longer blocks the next one when its process is gone; a lock held by a live process still refuses, and the error now points to `unshit fix --abort`. `fix --ai` and `fix --swarm` share one lock implementation.
+- `fix` says so when it stops at its pass limit while the last pass still changed files (a note: run `unshit fix --apply` again). Before, a long chain of unused files stopped silently with files left over.
+- `fix --apply` no longer edits or deletes a file a `Dockerfile` copies by exact name (`COPY docker/proxy.ts ./src`), since the build uses it elsewhere. Directories, globs and `COPY . .` do not protect anything.
+- `fix --apply` no longer edits or deletes generated files: a `generated/` or `__generated__/` folder, `*.generated.*` and `*.gen.*` names, or a header in the first lines such as `GENERATED FILE. DO NOT EDIT` or `@generated`. Each skipped fix is listed with its reason.
+- `guard --changed` (CLI and MCP) scans the whole project again and then filters to the changed files and lines, so a new unused file or export in the change is reported. It had skipped every cross-file rule and passed such changes. The cost is a slower run: on hono (589 files) a warm run went from 0.2 s to 2.4 s. Pass `--fast` (MCP: `fast: true`) to keep the old behaviour and skip the cross-file rules.
+- `guard --changed` lists the files that differ between the merge base and the files on disk. An edit staged and then undone, or committed and then reverted, no longer puts an unchanged file in scope.
+- The MCP server answers every request. A corrupt `unshit.baseline.json`, a missing git ref and any other failure come back as a tool result with `isError: true`, an unknown tool or method gets an error reply, and invalid JSON gets a parse error; the server keeps running. Before, a corrupt baseline stopped the process without a reply.
+- MCP tools reject arguments they do not know or that have the wrong type, instead of ignoring them. `base` in place of `baseRef` used to return `passed: true`.
+- `guard --lines` and `guard --fast` without `--changed` exit 2 instead of being ignored.
 
 ## [0.11.1] - 2026-12-03
 
@@ -30,6 +67,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - `unshit skills [path]`: deterministic AI skills & agent-role detox command. Audits `.agents/skills/`, `.claude/skills/`, `.claude/agents/`, `AGENTS.md`, `CLAUDE.md`, and `opencode.json` for invalid frontmatter, stub skills, bloated skills, broken repository path references, unsynced `.claude/skills` splits, and overlapping descriptions, with a 0–100 score and `--fix [--apply]` safe sync.
 - `unshit structure [path]`: added 4-family structural pattern inference (`flat`, `layer-based`, `feature-based`, `directional-layered` with `fsd`, `clean-hexagonal`, `atomic-ui`, `mvc-layered`, `feature-modular` Rank-DAG presets) and non-blocking `ARCHITECTURE.md` advisor + fenced ```` ```unshit-arch ```` JSON contract compliance checking, including per-subpackage preset inference in monorepos.
 - `unshit notes [path]`: added opt-in (off by default) automatic local tool-observation recording (`structure/graph` `NOT ASSESSED`, `fix/ai-revert`) into `.unshit/feedback.jsonl` (`--enable-auto` / `--disable-auto` or interactive prompt), threshold-based GitHub issue prompt suggestions, and `--report` / `--submit [--yes]` to preview and (with explicit user permission) open a GitHub issue on `elbayoumi/unshit`.
+
+### Changed
+- `ROADMAP.md` now states the measured v0.10.2 pack size (304.5 kB, over the `< 150 KB` target), the machine-dependent result of the warm `guard --changed` latency gate, and that `config.plugins[]` validators exist behind `--allow-plugins`.
 
 ## [0.10.2] - 2026-12-02
 

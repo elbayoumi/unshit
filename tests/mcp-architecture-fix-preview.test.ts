@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
@@ -132,5 +132,53 @@ test('unshit_fix_preview reports an error for a path outside the scan', () => {
   withRepo({ 'src/sample.ts': 'export const a = 1;\n' }, (dir) => {
     const [reply] = rpc([call('unshit_fix_preview', { root: dir, path: 'src/nope.ts' })]);
     assert.match(String(payload(reply!).error), /src\/nope\.ts/);
+  });
+});
+
+test('unshit_explain_architecture rejects unsafe paths', () => {
+  withRepo(ARCH_FILES, (dir) => {
+    symlinkSync('/no/such/target', join(dir, 'src', 'dangling.ts'));
+    const outsideDir = mkdtempSync(join(tmpdir(), 'unshit-outside-'));
+    try {
+      const secretPath = join(outsideDir, 'secret.ts');
+      writeFileSync(secretPath, 'export const secret = "OUTSIDE_SECRET";\n');
+      symlinkSync(secretPath, join(dir, 'src', 'link.ts'));
+      const marker = 'OUTSIDE_SECRET';
+      for (const unsafePath of ['../outside.ts', 'src/link.ts', 'src/dangling.ts']) {
+        const [reply] = rpc([call('unshit_explain_architecture', { root: dir, path: unsafePath })]);
+        const result = payload(reply!);
+        const escaped = unsafePath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        assert.match(String(result.error), new RegExp(escaped));
+        assert.ok(!JSON.stringify(result).includes(marker));
+      }
+      const [okReply] = rpc([call('unshit_explain_architecture', { root: dir, path: 'src/ui/view.ts' })]);
+      assert.equal(payload(okReply!).file.layer, 'ui');
+    } finally {
+      rmSync(outsideDir, { recursive: true, force: true });
+    }
+  });
+});
+
+test('unshit_fix_preview rejects unsafe paths', () => {
+  withRepo({ 'src/sample.ts': 'export const a = 1;\n' }, (dir) => {
+    symlinkSync('/no/such/target', join(dir, 'src', 'dangling.ts'));
+    const outsideDir = mkdtempSync(join(tmpdir(), 'unshit-outside-'));
+    try {
+      const secretPath = join(outsideDir, 'secret.ts');
+      writeFileSync(secretPath, 'export const secret = "OUTSIDE_SECRET";\n');
+      symlinkSync(secretPath, join(dir, 'src', 'link.ts'));
+      const marker = 'OUTSIDE_SECRET';
+      for (const unsafePath of ['../outside.ts', 'src/link.ts', 'src/dangling.ts']) {
+        const [reply] = rpc([call('unshit_fix_preview', { root: dir, path: unsafePath })]);
+        const result = payload(reply!);
+        const escaped = unsafePath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        assert.match(String(result.error), new RegExp(escaped));
+        assert.ok(!JSON.stringify(result).includes(marker));
+      }
+      const [okReply] = rpc([call('unshit_fix_preview', { root: dir, path: 'src/sample.ts' })]);
+      assert.equal(payload(okReply!).path, 'src/sample.ts');
+    } finally {
+      rmSync(outsideDir, { recursive: true, force: true });
+    }
   });
 });

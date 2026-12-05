@@ -1,0 +1,9 @@
+{
+  "name": "unshit",
+  "description": "Codebase detox scanner and live AI guardrail for Claude Code.",
+  "author": {
+    "name": "Mohamed Ashraf (Crewloom)"
+  },
+  "homepage": "https://github.com/elbayoumi/unshit",
+  "repository": "https://github.com/elbayoumi/unshit"
+}

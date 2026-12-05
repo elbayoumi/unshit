@@ -132,7 +132,7 @@ Scoring is density-based by default, so a large codebase dilutes its findings an
 
 | Command | Description | Key Options |
 |---|---|---|
-| `unshit init [path]` | One-command setup: `unshit.config.json`, Claude hook, and baseline pin | `--force` |
+| `unshit init [path]` | One-command setup: `unshit.config.json`, Claude hook, and baseline pin | `--force`, `--auto`, `--no-hook` |
 | `unshit scan [path]` | Read-only AST, CSS, clone, and slop scan | `--format human\|json\|sarif\|markdown`, `--fail-on error\|warn\|info`, `--deep` |
 | `unshit context [path]` | Print (or `--write` into `AGENTS.md`) the deterministic project-rules block: archetype, layout, source roots, verify commands, unshit rule thresholds | `--write` |
 | `unshit score [path]` | Compute deterministic 0–100 health score (`Grade A–F`) | `--format human\|json`, `--strict` (absolute finding penalty on top of density) |
@@ -140,8 +140,8 @@ Scoring is density-based by default, so a large codebase dilutes its findings an
 | `unshit pin [path]` | Write `unshit.baseline.json` snapshot | — |
 | `unshit guard [path]` | Compare current scan against `unshit.baseline.json` | `--changed` (diff-only PR mode), `--lines` (changed lines only), `--base <ref>` |
 | `unshit pr [path]` | PR review: report only findings introduced on branch changes vs base, with fix suggestions | `--base <ref>`, `--format human\|markdown\|json` |
-| `unshit fix [path]` | Preview or apply deterministic + gated AI fixes | `--apply`, `--ai`, `--swarm`, `--abort`, `--runner opencode\|claude` |
-| `unshit hook [file]` | **Live AI Guardrail Hook** — blocks AI slop in real time (exits `2`) | `--stdin` (Claude Code `PreToolUse` / `PostToolUse` JSON), `--record-activity` |
+| `unshit fix [path]` | Preview or apply deterministic + gated AI fixes | `--apply`, `--ai`, `--swarm`, `--abort`, `--runner opencode\|claude` (`--swarm` needs `--allow-verify` before running a configured `verifyCommand`) |
+| `unshit hook [file]` | **Live AI Guardrail Hook** — blocks AI slop in real time (exits `2`) | `--stdin` (Claude Code `PreToolUse` JSON), `--record-activity` |
 | `unshit mcp` | Start stdio MCP server (`unshit_scan`, `unshit_score`, `unshit_guard`, `unshit_check_patch`, `unshit_explain_architecture`, `unshit_fix_preview`) | — |
 | `unshit note <rule> "text"` / `unshit notes` | Record local false-positive / improvement / scope-gap notes in `.unshit/feedback.jsonl`, then print a backlog grouped by rule | `--kind`, `--file`, `--json` |
 
@@ -172,6 +172,7 @@ Scoring is density-based by default, so a large codebase dilutes its findings an
 | `ts/unused-type-export` | structural | `info` | `unsafe` | Exported types with zero cross-file references |
 | `structure/*` | structural | `error` / `warn` / `info` | `manual` | Cross-package and feature-boundary imports, feature cycles, junk drawers (see `src/detectors/structure.ts`) |
 | `db/query-in-loop` | structural | `warn` | `manual` | ORM queries (Prisma, TypeORM, Drizzle) executed inside loops |
+| `express/router-parent-param` | heuristic | `info` | `manual` | Child Express router reads a parameter declared only on its mount path without `mergeParams`; [scope and limits](docs/express-router-parent-param.md) |
 
 ---
 
@@ -241,13 +242,17 @@ Block AI-generated slop (`!important`, `any`, inline i18n ternaries, `.unwrap()`
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Write|Edit",
-        "hooks": [{ "type": "command", "command": "npx -y unshit hook --stdin" }]
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [{ "type": "command", "command": "unshit hook --stdin" }]
       }
     ]
   }
 }
 ```
+
+The hook command uses the globally installed `unshit` binary, so install it first with `npm install -g unshit`. `unshit init` writes this hook (unless `--no-hook`) and migrates older `npx -y unshit hook --stdin` entries in place, preserving flags such as `--no-cache`.
+
+Config plugins are skipped by the hook unless you add `--allow-plugins` to the hook command in your own Claude settings — only for repositories you trust.
 
 ### MCP Server (Claude Code / Cursor / Antigravity)
 
@@ -263,6 +268,15 @@ Expose `unshit_scan`, `unshit_score`, `unshit_guard`, `unshit_check_patch`, `uns
   }
 }
 ```
+
+### Claude Code plugin
+
+A separate plugin (PreToolUse guardrail + MCP server) is built from this repo.
+Marketplace install works only after the first release that includes the plugin
+has been promoted; until then, build it with `scripts/build-plugin.mjs` and run
+`claude --plugin-dir <out>/plugin`. Once promoted, install with
+`claude plugin marketplace add elbayoumi/unshit` then
+`claude plugin install unshit@unshit`. See [plugin/README.md](./plugin/README.md).
 
 Browse the server's tools and quality score on its [Glama listing](https://glama.ai/mcp/servers/elbayoumi/unshit), or test it online with [MCP Inspector](https://glama.ai/mcp/inspector).
 

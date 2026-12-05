@@ -1,8 +1,5 @@
-import { execFile } from 'node:child_process';
 import { stat } from 'node:fs/promises';
-import { promisify } from 'node:util';
-
-const execFileAsync = promisify(execFile);
+import { gitReadOnly, resolveRef } from './git-readonly.js';
 
 /** Inclusive line range (1-based) of a change in a file. */
 export interface LineRange {
@@ -28,7 +25,7 @@ const DIFF_ARGS = [
 async function getPathPrefix(rootDir: string): Promise<string> {
   try {
     // `--show-prefix` is resolved by git itself, so a symlinked rootDir cannot skew it.
-    const { stdout } = await execFileAsync('git', ['rev-parse', '--show-prefix'], { cwd: rootDir });
+    const { stdout } = await gitReadOnly(rootDir, ['rev-parse', '--show-prefix']);
     return stdout.replace(/\r?\n$/, '').replace(/\/$/, '');
   } catch {
     /* Not a git repo */
@@ -95,8 +92,8 @@ function parseDiffRanges(stdout: string, map: Map<string, LineRange[]>): void {
 
 /** Lists untracked files, which have no diff hunks but are wholly in scope. */
 async function getUntrackedFiles(rootDir: string): Promise<string[]> {
-  const { stdout } = await execFileAsync('git', ['ls-files', '--others', '--exclude-standard', '-z', '--', '.'], {
-    cwd: rootDir, maxBuffer: 32 * 1024 * 1024,
+  const { stdout } = await gitReadOnly(rootDir, ['ls-files', '--others', '--exclude-standard', '-z', '--', '.'], {
+    maxBuffer: 32 * 1024 * 1024,
   });
   return stdout.split('\0').filter(Boolean);
 }
@@ -104,7 +101,8 @@ async function getUntrackedFiles(rootDir: string): Promise<string[]> {
 async function resolveMergeBase(rootDir: string, baseRef: string): Promise<string> {
   if (baseRef === 'HEAD') return 'HEAD';
   try {
-    const { stdout } = await execFileAsync('git', ['merge-base', baseRef, 'HEAD'], { cwd: rootDir });
+    const resolved = await resolveRef(rootDir, baseRef);
+    const { stdout } = await gitReadOnly(rootDir, ['merge-base', resolved, 'HEAD']);
     return stdout.trim();
   } catch {
     throw new Error(`unshit guard: unable to compute merge base for base ref "${baseRef}" (shallow checkout?). Re-run with fetch-depth: 0.`);
@@ -125,7 +123,7 @@ async function assertWorkTree(rootDir: string): Promise<void> {
   }
   let inside: string;
   try {
-    ({ stdout: inside } = await execFileAsync('git', ['rev-parse', '--is-inside-work-tree'], { cwd: rootDir }));
+    ({ stdout: inside } = await gitReadOnly(rootDir, ['rev-parse', '--is-inside-work-tree']));
   } catch (err) {
     throw gitFailure(`unable to list changed files in "${rootDir}"`, err);
   }
@@ -136,7 +134,7 @@ async function assertWorkTree(rootDir: string): Promise<void> {
 
 async function hasHeadCommit(rootDir: string): Promise<boolean> {
   try {
-    await execFileAsync('git', ['rev-parse', '--verify', '--quiet', 'HEAD'], { cwd: rootDir });
+    await gitReadOnly(rootDir, ['rev-parse', '--verify', '--quiet', 'HEAD']);
     return true;
   } catch {
     return false;
@@ -154,23 +152,28 @@ export async function getChangedFiles(rootDir: string, baseRef = 'HEAD'): Promis
   await assertWorkTree(rootDir);
   await resolveMergeBase(rootDir, baseRef);
 
-  // A fresh repo has no HEAD to diff against; `git status` below still lists everything.
-  if (baseRef !== 'HEAD' || (await hasHeadCommit(rootDir))) {
+  // The change set is the net difference between the merge base and the files on disk, so an edit
+  // that was staged and then undone, or committed and then reverted, is not a change. A fresh repo
+  // has no HEAD to diff against; `git status` below still lists everything.
+  if (await hasHeadCommit(rootDir)) {
+    const base = await resolveMergeBase(rootDir, baseRef);
     try {
       // -z keeps non-ASCII and whitespace-bearing names verbatim instead of quoting them.
-      const { stdout } = await execFileAsync('git', ['diff', '--relative', '--name-only', '-z', `${baseRef}...HEAD`], { cwd: rootDir, maxBuffer });
+      const { stdout } = await gitReadOnly(rootDir, ['diff', '--relative', '--name-only', '--no-renames', '--diff-filter=d', '-z', base, '--', '.'], { maxBuffer });
       for (const file of stdout.split('\0')) {
         if (file) changed.add(file.replaceAll('\\', '/'));
       }
+      for (const file of await getUntrackedFiles(rootDir)) changed.add(file.replaceAll('\\', '/'));
     } catch (err) {
       throw gitFailure(`git diff against "${baseRef}" failed`, err);
     }
+    return changed;
   }
 
   const prefix = await getPathPrefix(rootDir);
   let status: string;
   try {
-    ({ stdout: status } = await execFileAsync('git', ['status', '--porcelain', '-z', '--untracked-files=all', '--', '.'], { cwd: rootDir, maxBuffer }));
+    ({ stdout: status } = await gitReadOnly(rootDir, ['status', '--porcelain', '-z', '--untracked-files=all', '--', '.'], { maxBuffer }));
   } catch (err) {
     throw gitFailure('git status failed', err);
   }
@@ -215,7 +218,7 @@ export async function getChangedLineRanges(rootDir: string, baseRef = 'HEAD'): P
 
   // Findings refer to the current file. A single diff keeps hunks in that coordinate system.
   try {
-    const { stdout } = await execFileAsync('git', [...DIFF_ARGS, base, '--'], { cwd: rootDir, maxBuffer: 32 * 1024 * 1024 });
+    const { stdout } = await gitReadOnly(rootDir, [...DIFF_ARGS, base, '--'], { maxBuffer: 32 * 1024 * 1024 });
     parseDiffRanges(stdout, ranges);
     for (const file of await getUntrackedFiles(rootDir)) {
       addChangedRange(ranges, file, { start: 1, end: Number.MAX_SAFE_INTEGER });

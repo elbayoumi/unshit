@@ -50,14 +50,19 @@ afterwards, so this pass committed no stale benchmark results.
 | 6 | G4 head-to-head (5 tools) | `node benchmark/g4/run.mjs --out … --raw …` | 30.2 s | `docs/research/g4-head-to-head.md` |
 | 7 | unshit vs knip + jscpd | `node benchmark/run.mjs <corpus>… --tools … --out …` | 5.1 s (5 corpora) | this README (retired tables) |
 | 8 | Hook latency, warm git repo | `node benchmark/hook-latency/run.mjs` | 1.5 s | `docs/research/hook-latency.md` |
-| 9 | Hook latency, cold / `--no-cache` | `node benchmark/hook-latency.mjs` | 4.7 s | `docs/research/hook-latency.md` |
-| 10 | Scan scale (200 / 1000 files) | `node benchmark/scale-bench.mjs` | 10.5 s | `docs/research/scan-scale.md` |
-| 11 | Scan wall time | `node benchmark/scan-speed.mjs . --reps 5` | 6.2 s | `docs/research/scan-speed.md` |
-| 12 | Roadmap v0.2 exit gates | `node benchmark/roadmap-gates.mjs` | 20.2 s | `docs/research/roadmap-gates.md` |
-| 13 | Warm `guard --changed` latency | `node benchmark/changed-latency.mjs --out …` | 12.4 s | `docs/research/perf-r14.md` |
-| 14 | `--changed` / cache equivalence | `node benchmark/changed-equivalence.mjs --out …` | 20.8 s | `docs/research/perf-r14.md` |
-| 15 | Independent dead-code oracle | `node benchmark/oracle/run.mjs` | 27.0 s | `docs/research/oracle-audit.md` |
-| 16 | Polyglot recall and FP | `node benchmark/polyglot/run.mjs` | 0.8 s | `docs/research/polyglot-recall.md` |
+| 9 | Swarm isolation, speed and merge fuzz (stub agent) | `node benchmark/r5-swarm/isolation.mjs`, `speed.mjs`, `fuzz.mjs` | ~25 min for 500 fuzz runs on 4 workers | `docs/DELIVERY_R5_REPORT_AR.md` (`benchmark/r5-swarm/`) |
+| 10 | Hook latency, cold / `--no-cache` | `node benchmark/hook-latency.mjs` | 4.7 s | `docs/research/hook-latency.md` |
+| 11 | Scan scale (200 / 1000 files) | `node benchmark/scale-bench.mjs` | 10.5 s | `docs/research/scan-scale.md` |
+| 12 | Scan wall time | `node benchmark/scan-speed.mjs . --reps 5` | 6.2 s | `docs/research/scan-speed.md` |
+| 13 | Roadmap v0.2 exit gates | `node benchmark/roadmap-gates.mjs` | 20.2 s | `docs/research/roadmap-gates.md` |
+| 14 | Warm `guard --changed` latency | `node benchmark/changed-latency.mjs --out …` | 12.4 s | `docs/research/perf-r14.md` |
+| 15 | `--changed` / cache equivalence | `node benchmark/changed-equivalence.mjs --out …` | 20.8 s | `docs/research/perf-r14.md` |
+| 16 | Independent dead-code oracle | `node benchmark/oracle/run.mjs` | 27.0 s | `docs/research/oracle-audit.md` |
+| 17 | Polyglot recall and FP | `node benchmark/polyglot/run.mjs` | 0.8 s | `docs/research/polyglot-recall.md` |
+| 18 | Guard round 2 (guard --changed vs full scan, CLI vs MCP) | `node benchmark/guard-round2/run.mjs` | about 3 min | `docs/DELIVERY_R2_REPORT_AR.md`, `benchmark/guard-round2/README.md` |
+| 19 | Perf round 4 (guard and hook, baseline vs candidate, 100 runs) | `node benchmark/perf-round4.mjs --baseline <bin> --candidate <bin>` | about 12 min | `docs/DELIVERY_R4_REPORT_AR.md`, `docs/research/perf-r4-raw.json` |
+| 20 | Fix round 1 (real projects, kill -9) | `benchmark/fix-round1/run.sh <name>`, `kill.sh <s>` | about 1 min per project | `docs/DELIVERY_R1_REPORT_V0102_AR.md`, `benchmark/fix-round1/README.md` |
+| 21 | Round 3 re-check of round 18 verdicts | `python3 benchmark/r3-relabel/relabel.py bin/unshit.js` | about 2 min | `docs/DELIVERY_R3_REPORT_AR.md`, `benchmark/r3-relabel/README.md` |
 
 Commands with a documented default output that was **not** re-run verbatim in this pass
 because it overwrites a tracked result file: the g4 and recall defaults (run instead with

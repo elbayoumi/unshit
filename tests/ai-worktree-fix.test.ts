@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { access, chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { basename, delimiter, join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
 import { DEFAULT_CONFIG } from '../src/config.js';
@@ -101,14 +101,15 @@ async function withFakeAiRepo(
 
 test('fix --ai lands a verified patch from an isolated worktree and cleans up', async () => {
   await withFakeAiRepo({ git: true, verifyCommand: 'true' }, async ({ dir, scan, markerPath }) => {
-    const summary = await runFix(scan, { apply: true, ai: true });
+    const summary = await runFix(scan, { apply: true, ai: true, allowVerify: true });
     assert.deepEqual(summary.aiAttempted, ['target.ts']);
     assert.deepEqual(summary.aiReverted, []);
     assert.deepEqual(summary.aiMessages, []);
     assert.equal(await readFile(join(dir, 'target.ts'), 'utf8'), FIXED);
     const ranIn = (await readFile(markerPath, 'utf8')).trim();
     assert.notEqual(ranIn, dir);
-    assert.match(ranIn, /\.unshit\/wt\//);
+    assert.match(ranIn, /unshit\/wt\//);
+    assert.ok(!ranIn.includes(basename(dir)), 'the agent must run outside the project');
     const { stdout } = await execFileAsync('git', ['worktree', 'list', '--porcelain'], { cwd: dir });
     assert.equal(stdout.split(/\r?\n/).filter((l) => l.startsWith('worktree ')).length, 1);
   });
@@ -116,7 +117,7 @@ test('fix --ai lands a verified patch from an isolated worktree and cleans up', 
 
 test('fix --ai discards an unverified patch and leaves the working tree untouched', async () => {
   await withFakeAiRepo({ git: true, verifyCommand: 'false' }, async ({ dir, scan, markerPath }) => {
-    const summary = await runFix(scan, { apply: true, ai: true });
+    const summary = await runFix(scan, { apply: true, ai: true, allowVerify: true });
     assert.deepEqual(summary.aiAttempted, ['target.ts']);
     assert.deepEqual(summary.aiReverted, ['target.ts']);
     assert.equal(await readFile(join(dir, 'target.ts'), 'utf8'), ORIGINAL);
@@ -126,7 +127,7 @@ test('fix --ai discards an unverified patch and leaves the working tree untouche
 
 test('fix --ai dry-run never invokes the AI runner', async () => {
   await withFakeAiRepo({ git: true, verifyCommand: 'true' }, async ({ dir, scan, markerPath }) => {
-    const summary = await runFix(scan, { apply: false, ai: true });
+    const summary = await runFix(scan, { apply: false, ai: true, allowVerify: true });
     assert.equal(summary.dryRun, true);
     assert.deepEqual(summary.aiAttempted, []);
     assert.equal(await readFile(join(dir, 'target.ts'), 'utf8'), ORIGINAL);
@@ -136,7 +137,7 @@ test('fix --ai dry-run never invokes the AI runner', async () => {
 
 test('fix --ai without a git repo skips AI with a clear message', async () => {
   await withFakeAiRepo({ git: false, verifyCommand: 'true' }, async ({ dir, scan, markerPath }) => {
-    const summary = await runFix(scan, { apply: true, ai: true });
+    const summary = await runFix(scan, { apply: true, ai: true, allowVerify: true });
     assert.deepEqual(summary.aiAttempted, []);
     assert.match(summary.aiMessages.join('\n'), /requires a git repository/);
     assert.equal(await readFile(join(dir, 'target.ts'), 'utf8'), ORIGINAL);
@@ -146,7 +147,7 @@ test('fix --ai without a git repo skips AI with a clear message', async () => {
 
 test('fix --ai rejects patches that touch files outside the allowlist', async () => {
   await withFakeAiRepo({ git: true, verifyCommand: 'true', mode: 'extra' }, async ({ dir, scan }) => {
-    const summary = await runFix(scan, { apply: true, ai: true });
+    const summary = await runFix(scan, { apply: true, ai: true, allowVerify: true });
     assert.deepEqual(summary.aiAttempted, ['target.ts']);
     assert.deepEqual(summary.aiReverted, ['target.ts']);
     assert.equal(await readFile(join(dir, 'target.ts'), 'utf8'), ORIGINAL);

@@ -57,6 +57,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build:pkg
 
+      - name: Build Claude Code plugin
+        if: ${{ !contains(github.ref_name, '-') }}
+        run: node scripts/build-plugin.mjs
+
       - name: Publish to npm (skipped if this version is already published)
         run: |
           unset NODE_AUTH_TOKEN
@@ -82,3 +86,40 @@ jobs:
             gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
               --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"
           fi
+
+      - name: Attach Claude Code plugin assets
+        if: ${{ !contains(github.ref_name, '-') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          tag="$GITHUB_REF_NAME"
+          for asset in "dist/unshit-plugin-${version}.zip" "dist/unshit-plugin-${version}.zip.sha256"; do
+            name="$(basename "$asset")"
+            exists="$(gh release view "$tag" --json assets --jq "[.assets[].name] | contains([\"$name\"])" 2>/dev/null || echo false)"
+            if [ "$exists" != "true" ]; then
+              gh release upload "$tag" "$asset"
+              echo "Uploaded $name"
+            else
+              remote="$(gh release view "$tag" --json assets --jq ".assets[] | select(.name==\"$name\") | .digest" | head -n1)"
+              local="$(sha256sum "$asset" | awk '{print $1}')"
+              remote_hex="${remote#sha256:}"
+              if [ -n "$remote_hex" ]; then
+                if [ "$remote_hex" != "$local" ]; then
+                  echo "::error::Existing asset $name has digest $remote_hex, rebuilt file has $local"
+                  exit 1
+                fi
+                echo "Asset $name already present with matching digest"
+              else
+                tmpdir="$(mktemp -d)"
+                gh release download "$tag" -n "$name" -D "$tmpdir"
+                remote_local="$(sha256sum "$tmpdir/$name" | awk '{print $1}')"
+                rm -rf "$tmpdir"
+                if [ "$remote_local" != "$local" ]; then
+                  echo "::error::Existing asset $name has sha256 $remote_local, rebuilt file has $local"
+                  exit 1
+                fi
+                echo "Asset $name already present with matching sha256"
+              fi
+            fi
+          done

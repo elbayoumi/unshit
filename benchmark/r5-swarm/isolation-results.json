@@ -1,0 +1,67 @@
+[
+ {
+  "name": "single --ai: only the verified in-scope edit lands",
+  "ok": true,
+  "detail": "changed=src/m1.ts exit=1"
+ },
+ {
+  "name": "single --ai: landed content is the agent's output",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "single --ai: HEAD unchanged and no leftovers",
+  "ok": true,
+  "detail": "worktrees=1 lock=false"
+ },
+ {
+  "name": "swarm: only the verified in-scope edit lands",
+  "ok": true,
+  "detail": "changed=src/m1.ts exit=1"
+ },
+ {
+  "name": "swarm: landed content is the agent's output",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "swarm: HEAD unchanged and no leftovers",
+  "ok": true,
+  "detail": "worktrees=1 lock=false"
+ },
+ {
+  "name": "single --ai: kill -9 leaves the project tree byte-identical",
+  "ok": true,
+  "detail": "killed=true"
+ },
+ {
+  "name": "single --ai: a rerun after kill runs",
+  "ok": true,
+  "detail": "unshit fix (applied): 0 deterministic patches (0 applied), deletions: 0 (0 deleted), skipped: 0, AI attempted: 5, reverted: 0, passes: 1"
+ },
+ {
+  "name": "single --ai: --abort clears worktrees and lock",
+  "ok": true,
+  "detail": "unshit fix --abort: removed 0 stale worktree(s), pruned, lock cleared."
+ },
+ {
+  "name": "swarm: kill -9 leaves the project tree byte-identical",
+  "ok": true,
+  "detail": "killed=true"
+ },
+ {
+  "name": "swarm: a rerun after kill runs",
+  "ok": true,
+  "detail": "unshit fix --swarm (applied): 6 workers, 6 applied"
+ },
+ {
+  "name": "swarm: --abort clears worktrees and lock",
+  "ok": true,
+  "detail": "unshit fix --abort: removed 0 stale worktree(s), pruned, lock cleared."
+ },
+ {
+  "name": "swarm: HEAD moved mid-run, nothing is landed over it",
+  "ok": true,
+  "detail": "unshit fix --swarm (applied): 6 workers, 0 applied"
+ }
+]

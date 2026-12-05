@@ -1,8 +1,13 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Finding } from '../contracts.js';
 import type { ScanResult } from './scanner.js';
 import {
+  acquireFixLock,
+  changedSince,
+  escapedMessage,
+  snapshotTree,
+  worktreeRoot,
   cleanupWorktrees,
   countLines,
   createWorktree,
@@ -10,6 +15,7 @@ import {
   git,
   runAiRunner,
   runVerify,
+  releaseFixLock,
   runWithInput,
   sha256,
   type SwarmFixSummary,
@@ -23,6 +29,7 @@ interface SwarmOpts {
   concurrency?: number;
   maxFiles?: number;
   maxDiffLines?: number;
+  allowVerify?: boolean;
 }
 
 interface SwarmRunState {
@@ -33,6 +40,7 @@ interface SwarmRunState {
   maxDiffLines: number;
   patches: Map<string, string>;
   worktrees: string[];
+  allowVerify: boolean;
 }
 
 async function runSwarmWorker(
@@ -41,8 +49,8 @@ async function runSwarmWorker(
   findings: Finding[],
   index: number,
 ): Promise<SwarmWorkerResult> {
-  const { rootDir, runId, baseSha, config, maxDiffLines, patches, worktrees } = state;
-  const wtPath = join(rootDir, '.unshit', 'wt', `${runId}-${index}`);
+  const { rootDir, runId, baseSha, config, maxDiffLines, patches, worktrees, allowVerify } = state;
+  const wtPath = join(worktreeRoot(rootDir), `${runId}-${index}`);
   const result: SwarmWorkerResult = {
     index,
     relPath,
@@ -76,7 +84,7 @@ async function runSwarmWorker(
       } else if (lines > maxDiffLines) {
         result.reason = `diff lines ${lines} > ${maxDiffLines}`;
       } else {
-        const verified = await runVerify(wtPath, config.verifyCommand);
+        const verified = await runVerify(wtPath, config.verifyCommand, allowVerify);
         if (!verified) {
           result.reason = 'verifyCommand failed';
         } else {
@@ -134,13 +142,14 @@ async function landPatches(
   const { stdout: headNow } = await git(['rev-parse', 'HEAD'], rootDir);
   if (headNow.trim() !== baseSha) return [];
   if (applied.length === 0) return applied;
-  const { stdout: combined } = await git(['diff'], stagingPath);
+  // `git apply --3way` stages what it applies, so the combined change is the diff against HEAD.
+  const { stdout: combined } = await git(['diff', 'HEAD'], stagingPath);
   if (combined.trim() === '') return applied;
+  // Plain `git apply` is all or nothing: if you edited a target file meanwhile, it writes nothing.
+  // Never reset or clean here; whatever else is in the tree is yours.
   try {
-    await runWithInput('git', ['apply', '--3way'], rootDir, combined, 120_000);
+    await runWithInput('git', ['apply'], rootDir, combined, 120_000);
   } catch {
-    await git(['checkout', '--', '.'], rootDir).catch(() => {});
-    await git(['clean', '-fd'], rootDir).catch(() => {});
     return [];
   }
   return applied;
@@ -158,7 +167,7 @@ async function applyApprovedPatches(
   const nonEmptyGated = gated.filter((rp) => (patches.get(rp) ?? '').trim() !== '');
   if (nonEmptyGated.length === 0) return [];
 
-  const stagingPath = join(rootDir, '.unshit', 'wt', `${runId}-staging`);
+  const stagingPath = join(worktreeRoot(rootDir), `${runId}-staging`);
   await createWorktree(rootDir, stagingPath, baseSha);
   worktrees.push(stagingPath);
 
@@ -171,10 +180,10 @@ export async function runSwarmFix(scan: ScanResult, opts: SwarmOpts): Promise<Sw
   const concurrency = Math.max(1, opts.concurrency ?? 3);
   const maxFiles = Math.max(1, opts.maxFiles ?? 5);
   const maxDiffLines = opts.maxDiffLines ?? 300;
+  const allowVerify = opts.allowVerify === true;
 
   const unshitDir = join(rootDir, '.unshit');
   const runsDir = join(unshitDir, 'runs');
-  const lockPath = join(unshitDir, 'lock');
 
   let lockAcquired = false;
   let workerResults: SwarmWorkerResult[] = [];
@@ -192,19 +201,15 @@ export async function runSwarmFix(scan: ScanResult, opts: SwarmOpts): Promise<Sw
       throw new Error('Refusing to start swarm fix: dirty working tree');
     }
 
+    if (scan.config.verifyCommand && !allowVerify) {
+      throw new Error('verifyCommand is configured; rerun with --allow-verify to run it');
+    }
+
     await mkdir(runsDir, { recursive: true });
 
     // Acquire single-writer lock.
-    try {
-      await writeFile(lockPath, `${process.pid}\n`, { flag: 'wx' });
-      lockAcquired = true;
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException)?.code;
-      if (code === 'EEXIST') {
-        throw new Error('Swarm fix already running: lockfile exists');
-      }
-      throw err;
-    }
+    await acquireFixLock(rootDir);
+    lockAcquired = true;
 
     const { stdout: baseOut } = await git(['rev-parse', 'HEAD'], rootDir);
     baseSha = baseOut.trim();
@@ -216,6 +221,7 @@ export async function runSwarmFix(scan: ScanResult, opts: SwarmOpts): Promise<Sw
       maxDiffLines,
       patches,
       worktrees,
+      allowVerify,
     };
 
     // Group ai findings by disjoint relPath.
@@ -227,6 +233,8 @@ export async function runSwarmFix(scan: ScanResult, opts: SwarmOpts): Promise<Sw
       aiByFile.set(f.file, list);
     }
     const relPaths = [...aiByFile.keys()].sort().slice(0, maxFiles);
+
+    const before = await snapshotTree(rootDir);
 
     // Run workers with concurrency limit.
     const items = relPaths.map((rp, i) => ({ rp, findings: aiByFile.get(rp) ?? [], i }));
@@ -242,6 +250,9 @@ export async function runSwarmFix(scan: ScanResult, opts: SwarmOpts): Promise<Sw
     }
     const runners = Array.from({ length: Math.min(concurrency, items.length) }, () => runner());
     await Promise.all(runners);
+
+    const escaped = await changedSince(rootDir, before);
+    if (escaped.length > 0) throw new Error(escapedMessage(escaped));
 
     // Apply phase.
     const applied = opts.apply ? await applyApprovedPatches(state, workerResults) : [];
@@ -274,9 +285,7 @@ export async function runSwarmFix(scan: ScanResult, opts: SwarmOpts): Promise<Sw
     };
   } finally {
     await cleanupWorktrees(rootDir);
-    if (lockAcquired) {
-      await rm(lockPath, { force: true }).catch(() => {});
-    }
+    if (lockAcquired) await releaseFixLock(rootDir);
   }
 }
 

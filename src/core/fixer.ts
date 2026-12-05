@@ -17,6 +17,7 @@ import {
 import { runScan } from './scanner.js';
 import { collectWorkspace } from '../walker.js';
 import { withShadowCopy } from './fixers/shadow-copy.js';
+import { fixProtection } from './fixers/fix-protection.js';
 import { exportBlocker, exportGuards } from './fixers/export-guards.js';
 import { isUnusedExportRule, planUnusedExportFixes } from './fixers/unused-export.js';
 import { isMagicTimerRule, planMagicTimerFixes } from './fixers/magic-timer.js';
@@ -29,6 +30,7 @@ interface FixOptions {
   apply: boolean;
   ai: boolean;
   maxAiFiles?: number;
+  allowVerify?: boolean;
 }
 
 interface FixSummary {
@@ -120,12 +122,12 @@ async function planDeletions(
   scan: ScanResult,
   patchesByFile: FilePatches,
   skipped: FixSkip[],
-  dirtyFiles?: Set<string>,
+  dirtyFiles?: Set<string> | null,
   patchedFiles?: Set<string>,
 ): Promise<UnusedFileDeletion[]> {
   const findings = scan.findings.filter((f) => isUnusedFileRule(f.ruleId));
   if (findings.length === 0) return [];
-  const dirty = dirtyFiles ?? (await gitDirtyFiles(scan.rootDir));
+  const dirty = dirtyFiles === undefined ? await gitDirtyFiles(scan.rootDir) : dirtyFiles;
   const patched = patchedFiles ?? new Set(patchesByFile.keys());
   const plan = planUnusedFileDeletions(scan, findings, dirty, patched);
   skipped.push(...plan.skipped);
@@ -309,6 +311,34 @@ async function applyDeterministicPatches(
   return { appliedCount, deletedCount };
 }
 
+/** True for findings a deterministic fixer would act on. */
+function isFixableFinding(finding: Finding, detectorMap: Map<string, ScanResult['detectors'][number]>): boolean {
+  return isUnusedExportRule(finding.ruleId)
+    || isMagicTimerRule(finding.ruleId)
+    || isRedundantCatchRule(finding.ruleId)
+    || isUnusedFileRule(finding.ruleId)
+    || Boolean(detectorMap.get(finding.ruleId)?.fix);
+}
+
+/** Drops findings in protected files from the fix plan and reports each as skipped. */
+function withoutProtectedFindings(
+  scan: ScanResult,
+  detectorMap: Map<string, ScanResult['detectors'][number]>,
+  protection: Map<string, string>,
+  skipped: FixSkip[],
+): ScanResult {
+  if (protection.size === 0) return scan;
+  const findings = scan.findings.filter((finding) => {
+    const reason = protection.get(finding.file);
+    if (!reason) return true;
+    if (isFixableFinding(finding, detectorMap)) {
+      skipped.push({ file: finding.file, ruleId: finding.ruleId, line: finding.span.line, reason });
+    }
+    return false;
+  });
+  return { ...scan, findings };
+}
+
 const MAX_ROUNDS = 10;
 
 interface DeterministicOutcome {
@@ -318,12 +348,14 @@ interface DeterministicOutcome {
   appliedCount: number;
   deletedCount: number;
   passes: number;
+  /** True when the last pass still changed files, so more passes may remain. */
+  limitReached: boolean;
 }
 
 async function applyDeterministicToFixedPoint(
   scan: ScanResult,
   skipped: FixSkip[],
-  initialDirty: Set<string>,
+  initialDirty: Set<string> | null,
   changed: Set<string>,
 ): Promise<DeterministicOutcome> {
   const deterministicPatches: Patch[] = [];
@@ -332,6 +364,7 @@ async function applyDeterministicToFixedPoint(
   let appliedCount = 0;
   let deletedCount = 0;
   let passes = 0;
+  let settled = false;
 
   // Findings that predate an edit say nothing about the project as it is now.
   let currentScan = changed.size === 0
@@ -344,12 +377,14 @@ async function applyDeterministicToFixedPoint(
     const manifestSet = new Set(currentScan.manifests ?? []);
 
     const roundSkipped: FixSkip[] = [];
+    const protection = await fixProtection(currentScan.rootDir, currentScan.files);
+    const fixScan = withoutProtectedFindings(currentScan, detectorMap, protection, roundSkipped);
     const collected = collectDeterministicPatches(
-      currentScan, fileMap, detectorMap, roundSkipped,
+      fixScan, fileMap, detectorMap, roundSkipped,
     );
     const { patchesByFile } = collected;
     const planned = await planDeletions(
-      currentScan, patchesByFile, roundSkipped, initialDirty, new Set(patchesByFile.keys()),
+      fixScan, patchesByFile, roundSkipped, initialDirty, new Set(patchesByFile.keys()),
     );
     const { patches, deletions: deletionPlan } = leaveAlone(
       changed, collected.patches, patchesByFile, planned, roundSkipped,
@@ -385,11 +420,14 @@ async function applyDeterministicToFixedPoint(
       }
     }
 
-    if (!madeChanges) break;
+    if (!madeChanges) {
+      settled = true;
+      break;
+    }
     currentScan = await runScan(currentScan.rootDir, currentScan.config, [], { noCache: true });
   }
 
-  return { deterministicPatches, deletions, diff, appliedCount, deletedCount, passes };
+  return { deterministicPatches, deletions, diff, appliedCount, deletedCount, passes, limitReached: !settled };
 }
 
 /**
@@ -418,8 +456,13 @@ async function runDeterministicDryRun(
 }
 
 export async function runFix(scan: ScanResult, opts: FixOptions): Promise<FixSummary> {
+  const allowVerify = opts.allowVerify === true;
   const fileMap0 = new Map(scan.files.map((f) => [f.relPath, f]));
   const skipped: FixSkip[] = [];
+
+  if (opts.apply && opts.ai && scan.config.verifyCommand && !allowVerify) {
+    throw new Error('verifyCommand is configured; rerun with --allow-verify to run it');
+  }
 
   const outcome = opts.apply
     ? await applyDeterministicToFixedPoint(
@@ -431,7 +474,7 @@ export async function runFix(scan: ScanResult, opts: FixOptions): Promise<FixSum
   const aiReverted: string[] = [];
   const aiMessages: string[] = [];
   if (opts.apply && opts.ai) {
-    const ai = await runAiFixesInWorktrees(scan, fileMap0, opts.maxAiFiles ?? 5);
+    const ai = await runAiFixesInWorktrees(scan, fileMap0, opts.maxAiFiles ?? 5, allowVerify);
     aiAttempted.push(...ai.attempted);
     aiReverted.push(...ai.reverted);
     aiMessages.push(...ai.messages);
@@ -447,7 +490,12 @@ export async function runFix(scan: ScanResult, opts: FixOptions): Promise<FixSum
     dryRun: !opts.apply,
     diff: outcome.diff,
     skipped,
-    notes: lockfileNotes(scan.rootDir, outcome.deterministicPatches, !opts.apply),
+    notes: [
+      ...lockfileNotes(scan.rootDir, outcome.deterministicPatches, !opts.apply),
+      ...(outcome.limitReached
+        ? [`stopped after ${MAX_ROUNDS} passes and the last pass still changed files; run \`unshit fix${opts.apply ? ' --apply' : ''}\` again to continue`]
+        : []),
+    ],
     deletions: outcome.deletions,
     deletedCount: outcome.deletedCount,
     passes: outcome.passes,

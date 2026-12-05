@@ -10,6 +10,7 @@ export interface GuardOptions {
   targetDir: string;
   changed: boolean;
   lines: boolean;
+  fast: boolean;
   baseRef: string;
 }
 

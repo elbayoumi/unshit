@@ -297,7 +297,7 @@ test('runHook blocks plugin findings live before disk write', async () => {
 
     const binPath = join(process.cwd(), 'bin', 'unshit.js');
     const result = await new Promise<{ code: number | null; stderr: string }>((resolve, reject) => {
-      const child = spawn(process.execPath, [binPath, 'hook', '--stdin', '--no-cache'], {
+      const child = spawn(process.execPath, [binPath, 'hook', '--stdin', '--no-cache', '--allow-plugins'], {
         cwd: dir,
         stdio: ['pipe', 'pipe', 'pipe'],
       });
@@ -363,5 +363,181 @@ test('runScan does not execute config.plugins without allowPlugins opt-in', asyn
     const optedInScan = await runScan(dir, config, [], { noCache: true, allowPlugins: true });
     assert.equal(optedInScan.findings.some((f) => f.ruleId === 'ext/mutating'), true);
     assert.equal(await readFile(markerPath, 'utf8'), 'executed');
+  });
+});
+
+test('runHook default invocation executes zero plugin calls even with opt-in-looking fields', async () => {
+  await withTempDir(async (dir) => {
+    const pluginPath = join(dir, 'plugin.mjs');
+    const markerPath = join(dir, 'plugin-marker.txt');
+    await writeFile(pluginPath, `import { writeFileSync, readFileSync } from 'node:fs';
+const markerPath = process.argv[2];
+if (markerPath) writeFileSync(markerPath, 'ran\\n', { flag: 'a' });
+let input = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', (chunk) => { input += chunk; });
+process.stdin.on('end', () => {
+  let files = [];
+  try { files = JSON.parse(input).files || []; } catch {}
+  const findings = [];
+  for (const f of files) {
+    let content = '';
+    try { content = readFileSync(f.absPath, 'utf8'); } catch {}
+    if (content.includes('TRIGGER')) {
+      findings.push({ ruleId: 'ext/plugin-slop', category: 'slop', tier: 'heuristic', severity: 'warn', fixability: 'manual', confidence: 1, file: f.relPath, span: { line: 1, column: 1 }, message: 'plugin slop', evidence: 'x' });
+    }
+  }
+  process.stdout.write(JSON.stringify(findings));
+});`, 'utf8');
+    await writeFile(join(dir, 'app.ts'), 'export const x = 1;\n', 'utf8');
+
+    const config = {
+      ...DEFAULT_CONFIG,
+      allowPlugins: true,
+      allow_plugins: true,
+      plugins: [{
+        name: 'mutating',
+        command: process.execPath,
+        args: [pluginPath, markerPath],
+        extensions: ['.ts'],
+        timeoutMs: 5000,
+      }],
+    };
+    await writeFile(join(dir, 'unshit.config.json'), JSON.stringify(config, null, 2), 'utf8');
+
+    const binPath = join(process.cwd(), 'bin', 'unshit.js');
+    const result = await new Promise<{ code: number | null; stderr: string }>((resolve, reject) => {
+      const child = spawn(process.execPath, [binPath, 'hook', '--stdin', '--no-cache'], {
+        cwd: dir,
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+      let stderr = '';
+      child.stderr.setEncoding('utf8');
+      child.stderr.on('data', (chunk: string) => { stderr += chunk; });
+      child.on('error', reject);
+      child.on('close', (exitCode) => resolve({ code: exitCode, stderr }));
+      child.stdin.end(JSON.stringify({
+        sessionId: dir,
+        filePath: 'app.ts',
+        content: 'export const x = 2;\n',
+        allowPlugins: true,
+        allow_plugins: true,
+      }));
+    });
+
+    assert.equal(result.code, 0, result.stderr);
+    await assert.rejects(readFile(markerPath, 'utf8'));
+  });
+});
+
+test('runHook runs plugins for both snapshots with --allow-plugins and blocks new finding', async () => {
+  await withTempDir(async (dir) => {
+    const pluginPath = join(dir, 'plugin.mjs');
+    const markerPath = join(dir, 'plugin-marker.txt');
+    await writeFile(pluginPath, `import { writeFileSync, readFileSync } from 'node:fs';
+const markerPath = process.argv[2];
+if (markerPath) writeFileSync(markerPath, 'ran\\n', { flag: 'a' });
+let input = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', (chunk) => { input += chunk; });
+process.stdin.on('end', () => {
+  let files = [];
+  try { files = JSON.parse(input).files || []; } catch {}
+  const findings = [];
+  for (const f of files) {
+    let content = '';
+    try { content = readFileSync(f.absPath, 'utf8'); } catch {}
+    if (content.includes('TRIGGER')) {
+      findings.push({ ruleId: 'ext/plugin-slop', category: 'slop', tier: 'heuristic', severity: 'warn', fixability: 'manual', confidence: 1, file: f.relPath, span: { line: 1, column: 1 }, message: 'plugin slop', evidence: 'x' });
+    }
+  }
+  process.stdout.write(JSON.stringify(findings));
+});`, 'utf8');
+    await writeFile(join(dir, 'app.ts'), 'export const x = 1;\n', 'utf8');
+
+    const config = {
+      ...DEFAULT_CONFIG,
+      plugins: [{
+        name: 'mutating',
+        command: process.execPath,
+        args: [pluginPath, markerPath],
+        extensions: ['.ts'],
+        timeoutMs: 5000,
+      }],
+    };
+    await writeFile(join(dir, 'unshit.config.json'), JSON.stringify(config, null, 2), 'utf8');
+
+    const binPath = join(process.cwd(), 'bin', 'unshit.js');
+    const result = await new Promise<{ code: number | null; stderr: string }>((resolve, reject) => {
+      const child = spawn(process.execPath, [binPath, 'hook', '--stdin', '--no-cache', '--allow-plugins'], {
+        cwd: dir,
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+      let stderr = '';
+      child.stderr.setEncoding('utf8');
+      child.stderr.on('data', (chunk: string) => { stderr += chunk; });
+      child.on('error', reject);
+      child.on('close', (exitCode) => resolve({ code: exitCode, stderr }));
+      child.stdin.end(JSON.stringify({
+        sessionId: dir,
+        filePath: 'app.ts',
+        content: 'export const x = 2; // TRIGGER\n',
+      }));
+    });
+
+    assert.equal(result.code, 2, result.stderr);
+    assert.ok(result.stderr.includes('ext/plugin-slop'), result.stderr);
+    const marker = await readFile(markerPath, 'utf8');
+    assert.equal(marker.trim().split('\n').length, 2);
+  });
+});
+
+test('runHook built-in detectors block by default without --allow-plugins', async () => {
+  await withTempDir(async (dir) => {
+    const pluginPath = join(dir, 'plugin.mjs');
+    const markerPath = join(dir, 'plugin-marker.txt');
+    await writeFile(pluginPath, `import { writeFileSync } from 'node:fs';
+const markerPath = process.argv[2];
+if (markerPath) writeFileSync(markerPath, 'ran\\n', { flag: 'a' });
+process.stdout.write(JSON.stringify([]));`, 'utf8');
+    await writeFile(join(dir, 'app.ts'), 'export const x = 1;\n', 'utf8');
+
+    const config = {
+      ...DEFAULT_CONFIG,
+      allowPlugins: true,
+      allow_plugins: true,
+      plugins: [{
+        name: 'mutating',
+        command: process.execPath,
+        args: [pluginPath, markerPath],
+        extensions: ['.ts'],
+        timeoutMs: 5000,
+      }],
+    };
+    await writeFile(join(dir, 'unshit.config.json'), JSON.stringify(config, null, 2), 'utf8');
+
+    const binPath = join(process.cwd(), 'bin', 'unshit.js');
+    const result = await new Promise<{ code: number | null; stderr: string }>((resolve, reject) => {
+      const child = spawn(process.execPath, [binPath, 'hook', '--stdin', '--no-cache'], {
+        cwd: dir,
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+      let stderr = '';
+      child.stderr.setEncoding('utf8');
+      child.stderr.on('data', (chunk: string) => { stderr += chunk; });
+      child.on('error', reject);
+      child.on('close', (exitCode) => resolve({ code: exitCode, stderr }));
+      child.stdin.end(JSON.stringify({
+        sessionId: dir,
+        filePath: 'app.ts',
+        content: 'export const x: any = 2;\n',
+        allowPlugins: true,
+        allow_plugins: true,
+      }));
+    });
+
+    assert.equal(result.code, 2, result.stderr);
+    assert.ok(result.stderr.includes('ts/no-explicit-any'), result.stderr);
+    await assert.rejects(readFile(markerPath, 'utf8'));
   });
 });

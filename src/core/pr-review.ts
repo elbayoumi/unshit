@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { Finding, Patch, ScoreBreakdown, Severity, TextEdit } from '../contracts.js';
 import { getChangedLineRanges, type LineRange } from './changed-files.js';
+import { gitReadOnly, resolveRef } from './git-readonly.js';
 import { formatUnifiedDiff } from './fixers/diff.js';
 import { runFix } from './fixer.js';
 import { computeScore } from './scorer.js';
@@ -50,7 +51,7 @@ function overlapsRanges(ranges: LineRange[] | undefined, finding: Finding): bool
 
 async function revParseExists(rootDir: string, ref: string): Promise<boolean> {
   try {
-    const { stdout } = await execFileAsync('git', ['rev-parse', '--verify', '--quiet', ref], { cwd: rootDir });
+    const { stdout } = await gitReadOnly(rootDir, ['rev-parse', '--verify', '--quiet', ref]);
     return stdout.trim().length > 0;
   } catch {
     return false;
@@ -61,7 +62,7 @@ async function revParseExists(rootDir: string, ref: string): Promise<boolean> {
 export async function resolvePrBaseRef(rootDir: string, baseArg?: string): Promise<string> {
   if (baseArg) return baseArg;
   try {
-    const { stdout } = await execFileAsync('git', ['merge-base', 'origin/main', 'HEAD'], { cwd: rootDir });
+    const { stdout } = await gitReadOnly(rootDir, ['merge-base', 'origin/main', 'HEAD']);
     const sha = stdout.trim();
     if (sha) return sha;
   } catch {
@@ -75,7 +76,7 @@ export async function resolvePrBaseRef(rootDir: string, baseArg?: string): Promi
 
 export async function isGitWorkTree(rootDir: string): Promise<boolean> {
   try {
-    const { stdout } = await execFileAsync('git', ['rev-parse', '--is-inside-work-tree'], { cwd: rootDir });
+    const { stdout } = await gitReadOnly(rootDir, ['rev-parse', '--is-inside-work-tree']);
     return stdout.trim() === 'true';
   } catch {
     return false;
@@ -135,8 +136,7 @@ function verdictFor(findings: PrFinding[]): PrReport['verdict'] {
 async function computeScoreDelta(rootDir: string, baseRef: string, scan: ScanResult): Promise<number | null> {
   let tmp: string | null = null;
   try {
-    const { stdout } = await execFileAsync('git', ['archive', '--format=tar', baseRef], {
-      cwd: rootDir,
+    const { stdout } = await gitReadOnly(rootDir, ['archive', '--format=tar', baseRef], {
       maxBuffer: 32 * 1024 * 1024,
     });
     tmp = await mkdtemp(join(tmpdir(), 'unshit-pr-'));
@@ -164,7 +164,8 @@ export async function reviewPullRequest(
   opts: { baseRef?: string } = {},
 ): Promise<PrReport> {
   const baseRef = opts.baseRef ?? (await resolvePrBaseRef(rootDir));
-  const ranges = await getChangedLineRanges(rootDir, baseRef);
+  const resolvedBase = await resolveRef(rootDir, baseRef);
+  const ranges = await getChangedLineRanges(rootDir, resolvedBase);
   const findings = scan.findings.filter((f) => overlapsRanges(ranges.get(f.file), f));
   const suggestions = await collectFixSuggestions(scan, findings);
   const prFindings: PrFinding[] = findings.map((f) => ({
@@ -182,7 +183,7 @@ export async function reviewPullRequest(
     errorCount: countSeverity(prFindings, 'error'),
     warnCount: countSeverity(prFindings, 'warn'),
     infoCount: countSeverity(prFindings, 'info'),
-    scoreDelta: await computeScoreDelta(rootDir, baseRef, scan),
+    scoreDelta: await computeScoreDelta(rootDir, resolvedBase, scan),
   };
 }
 
