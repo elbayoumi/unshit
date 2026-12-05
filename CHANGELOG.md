@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Fixed
+- `deps/unlisted-dependency` no longer scans `.py`, `.rs` and `.dart` files for JS imports, so text inside Python strings (an f-string placeholder, a `require()` line in a string) is not reported as a missing package. (#38)
+
 ## [0.12.0] - 2026-12-05
 
 ### Security
