@@ -2,7 +2,7 @@ import type { DetectorContext, FileEntry, Finding } from '../contracts.js';
 import { tarjanSCC } from '../detectors/arch.js';
 import { STRUCTURE_RULES } from '../detectors/structure.js';
 import { buildImportGraph } from './import-graph.js';
-import { GRAPHED_EXTS } from './import-graph/constants.js';
+import { GRAPHED_EXTS, NON_GRAPHABLE_RE } from './import-graph/constants.js';
 import inferShape, { type ProjectShape } from './project-shape.js';
 
 type StructureVerdictKind = 'HEALTHY' | 'NEEDS ATTENTION' | 'TANGLED' | 'NOT ASSESSED';
@@ -60,12 +60,18 @@ interface GraphFacts {
 }
 
 /** Counts the code files the import graph has no parser for, by extension. */
+function isCodeFile(file: FileEntry): boolean {
+  const ext = file.ext.toLowerCase();
+  if (NON_CODE_EXTS.has(ext)) return false;
+  // An asset the user added to `include` (a .png or .woff) is still not source.
+  return !NON_GRAPHABLE_RE.test(`file${ext}`);
+}
+
 export function ungraphedByExt(files: FileEntry[]): Record<string, number> {
   const counts: Record<string, number> = {};
   for (const file of files) {
-    const ext = file.ext.toLowerCase();
-    if (NON_CODE_EXTS.has(ext) || GRAPHED_EXTS.has(ext)) continue;
-    counts[ext] = (counts[ext] ?? 0) + 1;
+    if (!isCodeFile(file) || GRAPHED_EXTS.has(file.ext.toLowerCase())) continue;
+    counts[file.ext.toLowerCase()] = (counts[file.ext.toLowerCase()] ?? 0) + 1;
   }
   return counts;
 }
@@ -80,7 +86,7 @@ export function describeUngraphed(ungraphed: Record<string, number>): string {
 
 function graphFacts(ctx: DetectorContext, graph: ReturnType<typeof buildImportGraph>): GraphFacts {
   const stats: GraphStats = graph.stats;
-  const codeFiles = ctx.files.filter((file) => !NON_CODE_EXTS.has(file.ext.toLowerCase()));
+  const codeFiles = ctx.files.filter(isCodeFile);
   const graphedFiles = codeFiles.filter((file) => GRAPHED_EXTS.has(file.ext.toLowerCase())).length;
   const internalSpecs = stats.internalSpecs ?? 0;
   return {
