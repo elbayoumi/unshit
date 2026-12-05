@@ -13,7 +13,7 @@
 export type ReferenceKind = 'standard' | 'cwe' | 'named-metric' | 'tool-documentation' | 'project-policy';
 export type MatchLevel = 'exact' | 'related' | 'none';
 /** `measured`: scored against the frozen benchmark. `advisory`: runs, but no benchmark covers it. `not-assessed`: the rule does not look at this language. */
-export type AssessmentStatus = 'measured' | 'advisory' | 'not-assessed';
+export type AssessmentStatus = 'measured' | 'advisory' | 'not-assessed' | 'disabled';
 
 export interface RuleReference {
   kind: ReferenceKind;

@@ -42,10 +42,17 @@ export interface StandardsReport {
 export const STANDARDS_NOTES = [
   'Experimental and opt-in: this report does not change scan, score, guard, hook or fix results.',
   'measured: the rule is scored against the frozen benchmark for this language family. advisory: the rule runs here but no benchmark covers it. not-assessed: the rule does not look at this language, so zero findings says nothing.',
+  'disabled: the project turns the rule off, so it did not run and a count would say nothing.',
   'Standards are cited as vocabulary. No unshit threshold is an ISO or CWE requirement, and a reference marked related is not a claim of conformance.',
 ];
 
-export function buildStandardsReport(files: FileEntry[], findings: Finding[], cards: RuleCard[] = RULE_CARDS): StandardsReport {
+export function buildStandardsReport(
+  files: FileEntry[],
+  findings: Finding[],
+  cards: RuleCard[] = RULE_CARDS,
+  /** Rules the project turns off: they never ran, so a count of zero would be a claim the report cannot make. */
+  disabledRules: ReadonlySet<string> = new Set<string>(),
+): StandardsReport {
   const fileCounts = new Map<string, number>();
   for (const file of files) {
     const language = languageOf(file.relPath);
@@ -61,13 +68,14 @@ export function buildStandardsReport(files: FileEntry[], findings: Finding[], ca
     files: fileCounts.get(language) ?? 0,
     rules: cards.map((card): StandardsRuleRow => {
       const entry = card.languages[language];
-      const status: AssessmentStatus = entry?.status ?? 'not-assessed';
+      const disabled = disabledRules.has(card.ruleId);
+      const status: AssessmentStatus = disabled ? 'disabled' : entry?.status ?? 'not-assessed';
       return {
         ruleId: card.ruleId,
         title: card.title,
         status,
-        findings: status === 'not-assessed' ? null : findingCounts.get(`${language}\u0000${card.ruleId}`) ?? 0,
-        basis: entry?.basis ?? 'This rule does not look at this language.',
+        findings: status === 'not-assessed' || disabled ? null : findingCounts.get(`${language}\u0000${card.ruleId}`) ?? 0,
+        basis: disabled ? 'The project turns this rule off, so it did not run here.' : entry?.basis ?? 'This rule does not look at this language.',
         references: card.references.map(({ name, url, match }) => ({ name, url, match })),
         severity: card.severity,
       };
