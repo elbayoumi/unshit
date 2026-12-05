@@ -1,6 +1,7 @@
 import path from 'node:path';
 import ts from 'typescript';
 import type { FileEntry } from '../../contracts.js';
+import { maskCommentsAndStrings } from '../polyglot-lex.js';
 import type { PubspecInfo, ResolvedImport } from './types.js';
 import { normalizeRel, findNearestConfigFile, resolveFromBase, toRel } from './util.js';
 
@@ -58,7 +59,11 @@ export function parseDartImports(
   fileSet: Set<string>,
 ): ResolvedImport[] {
   const results: ResolvedImport[] = [];
+  // Keep URI matching on the original line; the masked version establishes
+  // that a directive-looking keyword isn't inside a comment or a string.
+  const codeLines = maskCommentsAndStrings('dart', file.content).split(/\r?\n/);
   for (let i = 0; i < file.lines.length; i++) {
+    if (!/^\s*(?:import|export)\b/.test(codeLines[i] ?? '')) continue;
     const trimmed = (file.lines[i] ?? '').trim();
     const match = /^(?:import|export)\s+r?(['"])([^'"]+)\1/.exec(trimmed);
     const spec = match?.[2];

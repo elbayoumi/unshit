@@ -226,3 +226,24 @@ test('rust import graph exposes cycles for cycle detection', () => {
   assert.ok(graph.edges.some((edge) =>
     edge.from === 'src/a.rs' && edge.to === 'src/b.rs' && edge.line === 1 && edge.spec === 'crate::b'));
 });
+
+test('Dart import graph ignores imports in nested comments and multiline strings', () => {
+  const ctx = ctxFrom({
+    'lib/one.dart': [
+      '/* outer',
+      '/* nested */',
+      "import 'two.dart';",
+      '*/',
+      "export r'actual.dart';",
+      "const example = r'''",
+      "export 'missing.dart';",
+      "''';",
+    ].join('\n'),
+    'lib/two.dart': "import 'one.dart';\n",
+    'lib/actual.dart': 'void run() {}',
+  });
+  const graph = buildImportGraph(ctx);
+  assert.deepEqual(graph.outgoingOf('lib/one.dart'), ['lib/actual.dart']);
+  assert.deepEqual(graph.outgoingOf('lib/two.dart'), ['lib/one.dart']);
+  assert.equal(graph.stats.resolved, graph.stats.internalSpecs);
+});
