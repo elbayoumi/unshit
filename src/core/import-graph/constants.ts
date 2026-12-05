@@ -22,3 +22,12 @@ export const RUST_USE_PREFIXES = new Set(['crate', 'super', 'self']);
 export const RUST_MOD_RE = /^\s*(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+([A-Za-z_]\w*)\s*;/;
 export const RUST_USE_RE = /^\s*(?:pub(?:\s*\([^)]*\))?\s+)?use\s+(.+)$/;
 
+
+/**
+ * Extensions whose imports the import graph parses. `structure` reports
+ * coverage against this set, so a language is "graphed" only when a parser
+ * for it exists here.
+ */
+export const GRAPHED_EXTS = new Set<string>([
+  ...TS_EXTS, ...COMPONENT_EXTS, '.mdx', '.py', '.rs', '.dart',
+]);
