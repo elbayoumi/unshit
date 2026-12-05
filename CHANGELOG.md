@@ -38,6 +38,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - `fix --ai` and `fix --swarm` close the agent's stdin. `opencode run` reads a piped stdin to the end before working, so with opencode 1.19.6 every attempt hung until the 180 s timeout and was reverted.
 - `fix --swarm --apply` now really lands the verified patches. It diffed the staging worktree against the index, which `git apply --3way` had already updated, so it saw an empty diff and reported files as applied while changing nothing.
 - A `.unshit/lock` left behind by a killed run no longer blocks the next one when its process is gone; a lock held by a live process still refuses, and the error now points to `unshit fix --abort`. `fix --ai` and `fix --swarm` share one lock implementation.
+- `fix` says so when it stops at its pass limit while the last pass still changed files (a note: run `unshit fix --apply` again). Before, a long chain of unused files stopped silently with files left over.
+- `fix --apply` no longer edits or deletes a file a `Dockerfile` copies by exact name (`COPY docker/proxy.ts ./src`), since the build uses it elsewhere. Directories, globs and `COPY . .` do not protect anything.
+- `fix --apply` no longer edits or deletes generated files: a `generated/` or `__generated__/` folder, `*.generated.*` and `*.gen.*` names, or a header in the first lines such as `GENERATED FILE. DO NOT EDIT` or `@generated`. Each skipped fix is listed with its reason.
 
 ## [0.11.1] - 2026-12-03
 
