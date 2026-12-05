@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-05
+
 ### Security
 - Hardened the read-only git calls used by PR review, hotspots and unused-file deletion checks. Deletions are skipped when the working-tree status cannot be read.
 - Read-only commands no longer run git filters, hooks or other commands configured by the scanned repository.
@@ -325,7 +327,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 - npm package metadata.
 
-[Unreleased]: https://github.com/elbayoumi/unshit/compare/v0.11.1...HEAD
+[Unreleased]: https://github.com/elbayoumi/unshit/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/elbayoumi/unshit/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/elbayoumi/unshit/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/elbayoumi/unshit/compare/v0.10.2...v0.11.0
 [0.10.2]: https://github.com/elbayoumi/unshit/compare/v0.10.1...v0.10.2
