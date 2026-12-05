@@ -61,6 +61,7 @@ afterwards, so this pass committed no stale benchmark results.
 | 17 | Guard round 2 (guard --changed vs full scan, CLI vs MCP) | `node benchmark/guard-round2/run.mjs` | about 3 min | `docs/DELIVERY_R2_REPORT_AR.md`, `benchmark/guard-round2/README.md` |
 | 18 | Perf round 4 (guard and hook, baseline vs candidate, 100 runs) | `node benchmark/perf-round4.mjs --baseline <bin> --candidate <bin>` | about 12 min | `docs/DELIVERY_R4_REPORT_AR.md`, `docs/research/perf-r4-raw.json` |
 | 17 | Fix round 1 (real projects, kill -9) | `benchmark/fix-round1/run.sh <name>`, `kill.sh <s>` | about 1 min per project | `docs/DELIVERY_R1_REPORT_V0102_AR.md`, `benchmark/fix-round1/README.md` |
+| 17 | Round 3 re-check of round 18 verdicts | `python3 benchmark/r3-relabel/relabel.py bin/unshit.js` | about 2 min | `docs/DELIVERY_R3_REPORT_AR.md`, `benchmark/r3-relabel/README.md` |
 
 Commands with a documented default output that was **not** re-run verbatim in this pass
 because it overwrites a tracked result file: the g4 and recall defaults (run instead with

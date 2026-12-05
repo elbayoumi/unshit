@@ -14,6 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Changes that `fix --swarm --apply` lands are left unstaged, for you to review with `git diff`.
 - Added the Round 4 performance report (`docs/DELIVERY_R4_REPORT_AR.md`) and `benchmark/perf-round4.mjs`, which alternates a baseline and a candidate build over 100 runs per case.
 - Added the Round 1 report for v0.10.2 (`docs/DELIVERY_R1_REPORT_V0102_AR.md`) and its harness in `benchmark/fix-round1/`; the old report is marked as superseded.
+- Added the Round 3 report for v0.10.2 (`docs/DELIVERY_R3_REPORT_AR.md`), its labels (`docs/research/r3-holdout-labels.json`) and the round 18 re-check script (`benchmark/r3-relabel/`). No detector changed.
 
 ### Added
 - `unshit score --strict`: an opt-in absolute penalty on top of the density penalty, so a large codebase cannot dilute its findings into an A. The default score is byte-identical with or without the flag, and `--json` adds `strict` and `absolutePenalty` only when it is used.
