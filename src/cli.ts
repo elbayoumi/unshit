@@ -32,6 +32,7 @@ const SCAN_HANDLERS: Record<string, ScanHandler> = {
   guard: async (ctx) => (await import('./cli/guard.js')).runGuardCommand(ctx),
   fix: async (ctx) => (await import('./cli/fix.js')).runFixDispatch(ctx),
   pr: async (ctx) => (await import('./cli/pr.js')).runPrCommand(ctx),
+  standards: async (ctx) => (await import('./cli/standards.js')).runStandardsCommand(ctx),
 };
 
 const VALID_COMMANDS = new Set([...Object.keys(EARLY_HANDLERS), ...Object.keys(SCAN_HANDLERS)]);
@@ -49,6 +50,7 @@ function printHelp(): number {
     '  pin [path]     Capture unshit.baseline.json characterization snapshot (--no-cache)',
     '  guard [path]   Fail CI/pre-commit on regressions (--changed [--base <ref>] for diff-only PRs, --lines for changed-line scope, --fast to scan only the changed files and skip cross-file rules, --no-cache)',
     '  pr [path]      PR review: report findings introduced on branch changes vs base (--base <ref>, --format human|markdown|json)',
+    '  standards [path] Experimental: per-language rule status (measured, advisory, not-assessed) with standard references (--format human|json)',
     '  fix [path]     Dry-run by default; pass --apply for deterministic fixes (+ --ai for OpenCode/Claude; --swarm for parallel worktree AI fixer; --swarm --allow-verify to permit configured verifyCommand; --abort to clean stale worktrees, --no-cache)',
     '  init [path]    Bootstrap config, baseline, and Claude Code PreToolUse hook (--force to overwrite, --auto to detect & validate unconfigured extensions, --no-hook to skip hook install)',
     '  hook [file]    Live AI Guardrail Hook (--stdin for Claude Code PreToolUse, exits 2 on slop, --no-cache, --record-activity, --allow-plugins)',
