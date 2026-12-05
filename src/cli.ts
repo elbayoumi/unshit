@@ -103,6 +103,12 @@ export async function main(argv: string[]): Promise<number> {
     }
   }
   const targetDir = guardScope?.targetDir ?? getTargetPath(rest);
+  const { stat } = await import('node:fs/promises');
+  const targetStat = await stat(targetDir).catch(() => undefined);
+  if (targetStat && !targetStat.isDirectory()) {
+    console.error(`unshit ${cmd}: path must be a directory, got a file: ${targetDir}`);
+    return 2;
+  }
   const { loadConfig } = await import('./config.js');
   const config = await loadConfig(targetDir);
 

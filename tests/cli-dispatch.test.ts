@@ -29,3 +29,13 @@ test('cli dispatch: unknown command exits 2 with guidance', () => {
   assert.equal(r.stdout, '');
   assert.match(r.stderr, /^Unknown command: definitely-not-a-command\. Run `unshit help`\.\n$/);
 });
+
+test('cli dispatch: a file as [path] exits 2 with a clear message, not a fatal ENOTDIR', () => {
+  for (const cmd of ['scan', 'score']) {
+    const r = run([cmd, join(ROOT, 'package.json'), '--no-cache']);
+    assert.equal(r.status, 2, cmd);
+    assert.equal(r.stdout, '');
+    assert.match(r.stderr, new RegExp(`^unshit ${cmd}: path must be a directory, got a file: .*package\\.json\n$`));
+    assert.doesNotMatch(r.stderr, /ENOTDIR|fatal/);
+  }
+});
