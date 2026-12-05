@@ -257,7 +257,7 @@ function findDockerfiles(rootDir: string): string[] {
 }
 
 /** Code files a Dockerfile runs (`node x.js`) or copies into the image (`COPY x.js …`). */
-function dockerfileTargets(ctx: DetectorContext, fileSet: Set<string>): Set<string> {
+export function dockerfileTargets(ctx: DetectorContext, fileSet: Set<string>): Set<string> {
   const out = new Set<string>();
   for (const rel of findDockerfiles(ctx.rootDir)) {
     const content = safeReadText(join(ctx.rootDir, rel)).replace(/\\\r?\n/g, ' ');
@@ -274,6 +274,21 @@ function dockerfileTargets(ctx: DetectorContext, fileSet: Set<string>): Set<stri
         }
       }
     }
+  }
+  return out;
+}
+
+const imageCopiedCache = new WeakMap<DetectorContext, Set<string>>();
+
+/**
+ * Files a Dockerfile copies or runs. The image may load them by name (`COPY x.ts ./src` can make one
+ * a framework entry file), so their exports are not ours to remove.
+ */
+export function imageCopiedFiles(ctx: DetectorContext): Set<string> {
+  let out = imageCopiedCache.get(ctx);
+  if (!out) {
+    out = dockerfileTargets(ctx, new Set(ctx.files.map((f) => f.relPath)));
+    imageCopiedCache.set(ctx, out);
   }
   return out;
 }

@@ -53,6 +53,7 @@ import { posixJoin } from './utils.js';
 import { leftmost, isDeclarationName } from './utils.js';
 import { STAR, ASSET_SPEC_RE, FRAMEWORK_EXPORTS, nextConventionFiles } from './utils.js';
 import { collectNonModuleLoadingPathTargets } from '../path-literals.js';
+import { imageCopiedFiles } from '../unused-file-refs.js';
 
 function handleImportDeclaration(fa: FileAnalysis, stmt: ts.ImportDeclaration): void {
   const { state, file } = fa;
@@ -334,6 +335,7 @@ export function recordExports(fa: FileAnalysis): void {
   const { state, file, sf } = fa;
   const isAppRouterFile = /(^|\/)(page|layout|route|loading|error|not-found|template|default|middleware|instrumentation)\.[cm]?[jt]sx?$/.test(file.relPath);
   const isNextConvention = nextConventionFiles(state.ctx).has(file.relPath);
+  if (imageCopiedFiles(state.ctx).has(file.relPath)) return;
   const seen = new Set<string>();
   const record = (nameNode: ts.Node, exported: string, local: string, isTypeOnly: boolean, isListed: boolean, isDefault = false): void => {
     if (isAppRouterFile && FRAMEWORK_EXPORTS.has(exported)) return;

@@ -279,7 +279,7 @@ async function applyDeterministicPatches(
   return { appliedCount, deletedCount };
 }
 
-const MAX_ROUNDS = 10;
+const MAX_ROUNDS = 50;
 
 interface DeterministicOutcome {
   deterministicPatches: Patch[];
@@ -288,6 +288,8 @@ interface DeterministicOutcome {
   appliedCount: number;
   deletedCount: number;
   passes: number;
+  /** True when the pass limit ended the loop while edits were still being made. */
+  hitPassLimit: boolean;
 }
 
 async function applyDeterministicToFixedPoint(
@@ -302,6 +304,7 @@ async function applyDeterministicToFixedPoint(
   let appliedCount = 0;
   let deletedCount = 0;
   let passes = 0;
+  let hitPassLimit = false;
 
   // Findings that predate an edit say nothing about the project as it is now.
   let currentScan = changed.size === 0
@@ -356,10 +359,14 @@ async function applyDeterministicToFixedPoint(
     }
 
     if (!madeChanges) break;
+    if (round === MAX_ROUNDS - 1) {
+      hitPassLimit = true;
+      break;
+    }
     currentScan = await runScan(currentScan.rootDir, currentScan.config, [], { noCache: true });
   }
 
-  return { deterministicPatches, deletions, diff, appliedCount, deletedCount, passes };
+  return { deterministicPatches, deletions, diff, appliedCount, deletedCount, passes, hitPassLimit };
 }
 
 /**
@@ -417,7 +424,12 @@ export async function runFix(scan: ScanResult, opts: FixOptions): Promise<FixSum
     dryRun: !opts.apply,
     diff: outcome.diff,
     skipped,
-    notes: lockfileNotes(scan.rootDir, outcome.deterministicPatches, !opts.apply),
+    notes: [
+      ...lockfileNotes(scan.rootDir, outcome.deterministicPatches, !opts.apply),
+      ...(outcome.hitPassLimit
+        ? [`Stopped at the ${MAX_ROUNDS}-pass limit while edits were still being made; run fix again to continue.`]
+        : []),
+    ],
     deletions: outcome.deletions,
     deletedCount: outcome.deletedCount,
     passes: outcome.passes,
