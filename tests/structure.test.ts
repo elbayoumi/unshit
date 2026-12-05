@@ -155,7 +155,7 @@ test('structure rules produce ZERO false positives on negative fixtures (layer-f
   );
 });
 
-test('pure Rust repo returns NOT ASSESSED instead of falsely claiming HEALTHY', async () => {
+test('pure Rust repo counts its .rs files as graphed instead of withholding assessment', async () => {
   await withTempRepo(
     {
       'Cargo.toml': '[package]\nname = "rustapp"\n',
@@ -168,7 +168,29 @@ test('pure Rust repo returns NOT ASSESSED instead of falsely claiming HEALTHY', 
         { rootDir: scan.rootDir, config: scan.config, files: scan.files, manifests: scan.manifests },
         scan.findings,
       );
+      assert.equal(sv.verdict, 'HEALTHY');
+      assert.equal(sv.graph.graphedFiles, 2);
+      assert.equal(sv.graph.totalCodeFiles, 2);
+    },
+  );
+});
+
+test('a project with no graphed language withholds assessment instead of claiming HEALTHY', async () => {
+  await withTempRepo(
+    {
+      'go.mod': 'module example.com/app\n',
+      'src/main.go': 'package main\n\nfunc main() {}\n',
+      'src/other.go': 'package main\n',
+    },
+    async (dir) => {
+      const config = { ...DEFAULT_CONFIG, include: [...DEFAULT_CONFIG.include, '.go'] };
+      const scan = await runScan(dir, config);
+      const sv = computeStructureVerdict(
+        { rootDir: scan.rootDir, config: scan.config, files: scan.files, manifests: scan.manifests },
+        scan.findings,
+      );
       assert.equal(sv.verdict, 'NOT ASSESSED');
+      assert.match(sv.reason ?? '', /Not graphed: 2 \.go files\./);
     },
   );
 });
