@@ -12,6 +12,7 @@ const EARLY_HANDLERS: Record<string, EarlyHandler> = {
   init: async (rest) => (await import('./core/init.js')).runInit(getTargetPath(rest), {
     force: getFlag(rest, '--force'),
     auto: getFlag(rest, '--auto'),
+    hook: getFlag(rest, '--no-hook') ? false : true,
   }),
   note: async (rest) => (await import('./cli/notes.js')).runNoteCommand(rest),
   notes: async (rest) => (await import('./cli/notes.js')).runNotesCommand(rest),
@@ -47,9 +48,9 @@ function printHelp(): number {
     '  pin [path]     Capture unshit.baseline.json characterization snapshot (--no-cache)',
     '  guard [path]   Fail CI/pre-commit on regressions (--changed [baseRef] for diff-only PRs, --lines for changed-line scope, --no-cache)',
     '  pr [path]      PR review: report findings introduced on branch changes vs base (--base <ref>, --format human|markdown|json)',
-    '  fix [path]     Dry-run by default; pass --apply for deterministic fixes (+ --ai for OpenCode/Claude; --swarm for parallel worktree AI fixer; --abort to clean stale worktrees, --no-cache)',
-    '  init [path]    Bootstrap config, baseline, and Claude Code PreToolUse hook (--force to overwrite, --auto to detect & validate unconfigured extensions)',
-    '  hook [file]    Live AI Guardrail Hook (--stdin for Claude Code PreToolUse/PostToolUse, exits 2 on slop, --no-cache, --record-activity)',
+    '  fix [path]     Dry-run by default; pass --apply for deterministic fixes (+ --ai for OpenCode/Claude; --swarm for parallel worktree AI fixer; --swarm --allow-verify to permit configured verifyCommand; --abort to clean stale worktrees, --no-cache)',
+    '  init [path]    Bootstrap config, baseline, and Claude Code PreToolUse hook (--force to overwrite, --auto to detect & validate unconfigured extensions, --no-hook to skip hook install)',
+    '  hook [file]    Live AI Guardrail Hook (--stdin for Claude Code PreToolUse, exits 2 on slop, --no-cache, --record-activity, --allow-plugins)',
     '  note <rule> "text"  Record a local false-positive / improvement / scope-gap note (--kind, --file) in .unshit/feedback.jsonl',
     '  notes [path]   Summarize recorded notes as a markdown backlog grouped by rule (--json)',
     '  mcp            Start stdio MCP server (unshit_scan, unshit_score, unshit_guard)',
@@ -79,7 +80,7 @@ export async function main(argv: string[]): Promise<number> {
   const { loadConfig } = await import('./config.js');
   const config = await loadConfig(targetDir);
 
-  if (getFlag(rest, '--abort')) return (await import('./cli/fix.js')).runAbortCommand(targetDir);
+  if (cmd === 'fix' && getFlag(rest, '--abort')) return (await import('./cli/fix.js')).runAbortCommand(targetDir);
 
   const deep = cmd === 'scan' && getFlag(rest, '--deep');
   const allowPlugins = getFlag(rest, '--allow-plugins');

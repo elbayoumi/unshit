@@ -1,7 +1,6 @@
-import { execFile } from 'node:child_process';
+import { gitReadOnly } from '../git-readonly.js';
 import { readFileSync } from 'node:fs';
 import { relative } from 'node:path';
-import { promisify } from 'node:util';
 import ts from 'typescript';
 import type { DetectorContext, FileEntry, Finding } from '../../contracts.js';
 import { entryPointFileSet } from '../../detectors/dead-exports.js';
@@ -12,7 +11,6 @@ import { folderLoadedFiles } from '../dynamic-loaders.js';
 import type { ScanResult } from '../scanner.js';
 import { createSourceFileForEntry } from '../../walker.js';
 
-const execFileAsync = promisify(execFile);
 const RULE = 'ts/unused-file';
 
 export function isUnusedFileRule(ruleId: string): boolean {
@@ -117,23 +115,27 @@ function referencedFiles(scan: ScanResult): Set<string> {
 
 /**
  * Repo-root-relative paths with any uncommitted change (staged, unstaged or
- * untracked). Silently returns an empty set outside a git repository.
+ * untracked). Returns an empty set outside a git repository, and `null` when
+ * the status of a repository cannot be read, so callers skip deletions.
  */
-export async function gitDirtyFiles(rootDir: string): Promise<Set<string>> {
+export async function gitDirtyFiles(rootDir: string): Promise<Set<string> | null> {
   const dirty = new Set<string>();
   let prefix = '';
+  let isGit = false;
   try {
-    const { stdout } = await execFileAsync('git', ['rev-parse', '--show-toplevel'], { cwd: rootDir });
+    const { stdout } = await gitReadOnly(rootDir, ['rev-parse', '--show-toplevel']);
+    isGit = true;
     const rel = relative(stdout.trim(), rootDir).replaceAll('\\', '/');
     if (rel && rel !== '.') prefix = rel;
   } catch {
+    // Not a git repository (or git unavailable): nothing is dirty.
     return dirty;
   }
   try {
-    const { stdout } = await execFileAsync(
-      'git',
+    const { stdout } = await gitReadOnly(
+      rootDir,
       ['status', '--porcelain', '-z', '--untracked-files=all'],
-      { cwd: rootDir, maxBuffer: 32 * 1024 * 1024 },
+      { maxBuffer: 32 * 1024 * 1024 },
     );
     for (const entry of stdout.split('\0')) {
       if (!entry || entry.length < 4) continue;
@@ -145,7 +147,9 @@ export async function gitDirtyFiles(rootDir: string): Promise<Set<string>> {
       if (file) dirty.add(file);
     }
   } catch {
-    // Not a git repository (or git unavailable): nothing is dirty.
+    // Inside a git repository but the dirty state could not be determined.
+    if (isGit) return null;
+    return dirty;
   }
   return dirty;
 }
@@ -172,7 +176,7 @@ function liveFileReason(
 export function planUnusedFileDeletions(
   scan: ScanResult,
   findings: Finding[],
-  dirtyFiles: Set<string>,
+  dirtyFiles: Set<string> | null,
   patchedFiles: Set<string>,
 ): UnusedFilePlan {
   const deletions: UnusedFileDeletion[] = [];
@@ -193,6 +197,7 @@ export function planUnusedFileDeletions(
   const refs = referencedFiles(scan);
   const fileMap = new Map(scan.files.map((f) => [f.relPath, f]));
   const seen = new Set<string>();
+  const dirtyUnknown = dirtyFiles === null;
 
   for (const finding of findings) {
     if (seen.has(finding.file)) continue;
@@ -205,7 +210,11 @@ export function planUnusedFileDeletions(
       skip(finding, 'file is no longer part of the scanned file set');
       continue;
     }
-    const reason = liveFileReason(file, entries, standalone, refs, dirtyFiles);
+    if (dirtyUnknown) {
+      skip(finding, 'git working tree dirty state could not be determined (git status failed)');
+      continue;
+    }
+    const reason = liveFileReason(file, entries, standalone, refs, dirtyFiles ?? new Set<string>());
     if (reason) {
       skip(finding, reason);
       continue;

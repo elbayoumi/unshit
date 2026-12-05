@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { extname, resolve } from 'node:path';
+import { safeRelativePathSync } from './rel-path.js';
 import { loadConfig } from '../config.js';
 import type { DetectorContext, FileEntry, Finding, UnshitConfig } from '../contracts.js';
 import { isCacheableDetector } from '../core/cache.js';
@@ -191,11 +192,25 @@ function scanContents(
 async function buildProposedEdits(rootDir: string, input: PatchCheckInput): Promise<ProposedEdit[] | { error: string }> {
   const parsed = parseDiff(input.diff as string);
   if (parsed.length === 0) return { error: 'Could not parse the diff: no hunks found.' };
-  const edits: ProposedEdit[] = [];
+
+  const rawPaths: string[] = [];
   for (const section of parsed) {
     const rawPath = input.path ?? section.path;
     if (!rawPath) return { error: 'The diff has no file path (expected a +++ b/<path> header).' };
-    const path = normalizeRelPath(rawPath);
+    rawPaths.push(rawPath);
+  }
+
+  const paths: string[] = [];
+  for (const rawPath of rawPaths) {
+    const safe = safeRelativePathSync(rootDir, rawPath);
+    if ('error' in safe) return safe;
+    paths.push(safe.path);
+  }
+
+  const edits: ProposedEdit[] = [];
+  for (let i = 0; i < parsed.length; i += 1) {
+    const path = paths[i] as string;
+    const section = parsed[i] as DiffSection;
     edits.push({ path, content: applyHunks(await readFileSafe(rootDir, path), section.hunks) });
   }
   return edits;
@@ -225,9 +240,14 @@ export async function checkPatch(rootDir: string, input: PatchCheckInput): Promi
     return { error: 'Provide either a unified diff or a { path, content } proposed edit.' };
   }
 
-  const proposed: ProposedEdit[] | { error: string } = hasDiff
-    ? await buildProposedEdits(rootDir, input)
-    : [{ path: normalizeRelPath(input.path as string), content: input.content as string }];
+  let proposed: ProposedEdit[] | { error: string };
+  if (hasDiff) {
+    proposed = await buildProposedEdits(rootDir, input);
+  } else {
+    const safe = safeRelativePathSync(rootDir, input.path as string);
+    if ('error' in safe) return safe;
+    proposed = [{ path: safe.path, content: input.content as string }];
+  }
   if ('error' in proposed) return proposed;
 
   const editedPaths = new Set(proposed.map((p) => p.path));

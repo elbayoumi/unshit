@@ -1,11 +1,8 @@
-import { execFile } from 'node:child_process';
 import { access } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve } from 'node:path';
-import { promisify } from 'node:util';
+import { gitReadOnly } from './git-readonly.js';
 import type { Finding, Severity } from '../contracts.js';
 import type { ScanResult } from './scanner.js';
-
-const execFileAsync = promisify(execFile);
 
 const SEVERITY_WEIGHT: Record<Severity, number> = {
   error: 4,
@@ -61,7 +58,7 @@ function normalizeLogPath(raw: string): string {
 
 async function getPathPrefix(rootDir: string): Promise<string> {
   try {
-    const { stdout } = await execFileAsync('git', ['rev-parse', '--show-toplevel'], { cwd: rootDir });
+    const { stdout } = await gitReadOnly(rootDir, ['rev-parse', '--show-toplevel']);
     const rel = relative(stdout.trim(), rootDir).replaceAll('\\', '/');
     return rel && rel !== '.' ? rel : '';
   } catch {
@@ -72,7 +69,7 @@ async function getPathPrefix(rootDir: string): Promise<string> {
 async function warnIfShallow(rootDir: string): Promise<void> {
   let gitDir = join(rootDir, '.git');
   try {
-    const { stdout } = await execFileAsync('git', ['rev-parse', '--git-dir'], { cwd: rootDir });
+    const { stdout } = await gitReadOnly(rootDir, ['rev-parse', '--git-dir']);
     const found = stdout.trim();
     if (found) gitDir = isAbsolute(found) ? found : resolve(rootDir, found);
   } catch {
@@ -137,8 +134,8 @@ function parseNumstat(stdout: string, prefix: string): Map<string, Churn> {
 async function collectChurn(rootDir: string, since: string): Promise<Map<string, Churn>> {
   let stdout: string;
   try {
-    ({ stdout } = await execFileAsync(
-      'git',
+    ({ stdout } = await gitReadOnly(
+      rootDir,
       [
         '-c',
         'core.quotepath=off',
@@ -149,7 +146,7 @@ async function collectChurn(rootDir: string, since: string): Promise<Map<string,
         `--since=${since}`,
         '--format=format:__COMMIT__',
       ],
-      { cwd: rootDir, maxBuffer: 64 * 1024 * 1024 },
+      { maxBuffer: 64 * 1024 * 1024 },
     ));
   } catch {
     /* Not a git repo or invalid --since value */

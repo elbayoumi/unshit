@@ -60,7 +60,7 @@ test('fix --ai refuses landing when HEAD moves during the run (CAS)', async () =
     const config = makeConfig(dir, 'true');
     const scan = await runScan(dir, config);
     const before = await readFile(join(dir, 'target.ts'), 'utf8');
-    const summary = await runFix(scan, { apply: true, ai: true });
+    const summary = await runFix(scan, { apply: true, ai: true, allowVerify: true });
     assert.deepEqual(summary.aiAttempted, ['target.ts']);
     assert.deepEqual(summary.aiReverted, ['target.ts']);
     assert.equal(await readFile(join(dir, 'target.ts'), 'utf8'), before);
@@ -87,8 +87,8 @@ test('fix --ai takes the swarm lock so concurrent runs cannot land together', as
     const scan2 = await runScan(dir, config);
 
     const results = await Promise.allSettled([
-      runFix(scan1, { apply: true, ai: true }),
-      runFix(scan2, { apply: true, ai: true }),
+      runFix(scan1, { apply: true, ai: true, allowVerify: true }),
+      runFix(scan2, { apply: true, ai: true, allowVerify: true }),
     ]);
 
     const fulfilled = results.filter((r) => r.status === 'fulfilled');

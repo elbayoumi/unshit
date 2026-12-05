@@ -14,6 +14,7 @@ export async function runAbortCommand(targetDir: string): Promise<number> {
 }
 
 async function runSwarmCommand(scan: ScanResult, rest: string[], apply: boolean): Promise<number> {
+  const allowVerify = getFlag(rest, '--allow-verify');
   try {
     const concurrencyRaw = getOpt(rest, '--concurrency');
     const maxFilesRaw = getOpt(rest, '--max-files');
@@ -27,6 +28,7 @@ async function runSwarmCommand(scan: ScanResult, rest: string[], apply: boolean)
       concurrency: Number.isFinite(concurrency) ? concurrency : undefined,
       maxFiles: Number.isFinite(maxFiles) ? maxFiles : undefined,
       maxDiffLines: Number.isFinite(maxDiffLines) ? maxDiffLines : undefined,
+      allowVerify,
     });
     console.log(
       `unshit fix --swarm (${summary.dryRun ? 'dry-run' : 'applied'}): ${summary.workers.length} workers, ${summary.appliedCount} applied`,
@@ -40,8 +42,15 @@ async function runSwarmCommand(scan: ScanResult, rest: string[], apply: boolean)
 }
 
 async function runFixCommand(scan: ScanResult, rest: string[], apply: boolean, ai: boolean): Promise<number> {
+  const allowVerify = getFlag(rest, '--allow-verify');
   const { runFix } = await import('../core/fixer.js');
-  const summary = await runFix(scan, { apply, ai });
+  let summary;
+  try {
+    summary = await runFix(scan, { apply, ai, allowVerify });
+  } catch (err) {
+    console.error(`unshit fix: ${errorMessage(err)}`);
+    return 2;
+  }
   if (summary.dryRun) {
     if (summary.diff) process.stdout.write(summary.diff);
     for (const file of summary.deletions) {

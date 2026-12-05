@@ -1,6 +1,7 @@
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { lstat, mkdir, mkdtemp, open, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { extname, join } from 'node:path';
+import { extname, join, sep } from 'node:path';
 import type { FileEntry, PluginConfig, UnshitConfig } from '../contracts.js';
 import { renderPhpPluginScript } from '../plugins/php-validator.js';
 import { renderShellPluginScript } from '../plugins/shell-validator.js';
@@ -177,6 +178,46 @@ const BOOTSTRAP_SPECS: BootstrapSpec[] = [
  * Detects unconfigured extensions, scaffolds local validators, verifies each against
  * a minimal good/bad fixture pair, and only registers verified plugins in `config`.
  */
+function isErrno(err: unknown, code: string): boolean {
+  return (
+    err instanceof Error &&
+    'code' in err &&
+    (err as NodeJS.ErrnoException).code === code
+  );
+}
+
+/**
+ * Ensures every component of `relPath` (relative to `rootDir`) is a real directory
+ * inside the repository, creating missing components. Never follows symlinks and
+ * refuses directories that escape the repository root.
+ */
+async function ensureSafeDir(rootDir: string, relPath: string): Promise<void> {
+  const rootReal = await realpath(rootDir);
+  const segments = relPath.split('/').filter((s) => s.length > 0 && s !== '.');
+  let current = rootDir;
+  for (const segment of segments) {
+    current = join(current, segment);
+    let st;
+    try {
+      st = await lstat(current);
+    } catch (err) {
+      if (!isErrno(err, 'ENOENT')) throw err;
+      await mkdir(current);
+      st = await lstat(current);
+    }
+    if (st.isSymbolicLink()) {
+      throw new Error(`Refusing to follow symlinked directory: ${current}`);
+    }
+    if (!st.isDirectory()) {
+      throw new Error(`Not a directory: ${current}`);
+    }
+    const real = await realpath(current);
+    if (real !== rootReal && !real.startsWith(rootReal + sep)) {
+      throw new Error(`Directory escapes repository root: ${current}`);
+    }
+  }
+}
+
 export async function runAutoBootstrap(
   rootDir: string,
   config: UnshitConfig,
@@ -190,39 +231,138 @@ export async function runAutoBootstrap(
     const alreadyConfigured = (config.plugins ?? []).some((p) => p.name === spec.name);
     if (matchedExts.length === 0 || alreadyConfigured) continue;
 
-    const pluginsDir = join(rootDir, '.unshit', 'plugins');
+    const scriptContent = spec.renderScript();
+    const scriptBytes = Buffer.from(scriptContent, 'utf8');
     const scriptAbs = join(rootDir, spec.scriptRel);
-    await mkdir(pluginsDir, { recursive: true });
-    await writeFile(scriptAbs, spec.renderScript(), 'utf8');
 
-    const plugin: PluginConfig = {
-      name: spec.name,
-      command: 'node',
-      args: [spec.scriptRel],
-      extensions: spec.extensions,
-      timeoutMs: 10_000,
-    };
+    // Validate the packaged script bytes in a private temp directory first, executing
+    // only that temp copy. The repository destination is never executed for validation.
+    const tempDir = await mkdtemp(join(tmpdir(), 'unshit-bootstrap-'));
+    let tempScriptAbs = '';
+    try {
+      tempScriptAbs = join(tempDir, 'validator.mjs');
+      await writeFile(tempScriptAbs, scriptContent, 'utf8');
 
-    const validation = await validatePluginWithFixtures(plugin, rootDir, spec.fixtures);
-    if (!validation.valid) {
-      await rm(scriptAbs, { force: true });
-      return {
-        ok: false,
-        detectedExtensions,
-        addedExtensions,
-        addedPlugins,
-        error: `Auto-bootstrap rejected ${spec.name}: ${validation.reason}`,
+      const plugin: PluginConfig = {
+        name: spec.name,
+        command: 'node',
+        args: [spec.scriptRel],
+        extensions: spec.extensions,
+        timeoutMs: 10_000,
       };
-    }
 
-    for (const ext of spec.extensions) {
-      if (!config.include.includes(ext)) {
-        config.include = [...config.include, ext];
-        addedExtensions.push(ext);
+      const validationPlugin: PluginConfig = {
+        ...plugin,
+        args: [tempScriptAbs],
+      };
+
+      const validation = await validatePluginWithFixtures(validationPlugin, rootDir, spec.fixtures);
+      if (!validation.valid) {
+        return {
+          ok: false,
+          detectedExtensions,
+          addedExtensions,
+          addedPlugins,
+          error: `Auto-bootstrap rejected ${spec.name}: ${validation.reason}`,
+        };
       }
+
+      // Only after validation: safely create/use the destination, never following
+      // symlinks and never overwriting a different existing file.
+      try {
+        await ensureSafeDir(rootDir, '.unshit/plugins');
+      } catch (err) {
+        return {
+          ok: false,
+          detectedExtensions,
+          addedExtensions,
+          addedPlugins,
+          error: `Auto-bootstrap rejected ${spec.name}: ${err instanceof Error ? err.message : String(err)}`,
+        };
+      }
+
+      // Inspect destination without following it.
+      let destStatus: 'missing' | 'identical' | 'different' = 'missing';
+      try {
+        const st = await lstat(scriptAbs);
+        if (st.isSymbolicLink()) {
+          throw new Error(`Refusing to follow symlinked destination: ${scriptAbs}`);
+        }
+        if (!st.isFile()) {
+          throw new Error(`Destination is not a regular file: ${scriptAbs}`);
+        }
+        const existing = await readFile(scriptAbs);
+        destStatus = Buffer.compare(existing, scriptBytes) === 0 ? 'identical' : 'different';
+      } catch (err) {
+        if (!isErrno(err, 'ENOENT')) {
+          return {
+            ok: false,
+            detectedExtensions,
+            addedExtensions,
+            addedPlugins,
+            error: `Auto-bootstrap rejected ${spec.name}: ${err instanceof Error ? err.message : String(err)}`,
+          };
+        }
+        destStatus = 'missing';
+      }
+
+      if (destStatus === 'different') {
+        return {
+          ok: false,
+          detectedExtensions,
+          addedExtensions,
+          addedPlugins,
+          error: `Auto-bootstrap rejected ${spec.name}: destination already exists with different content: ${scriptAbs}`,
+        };
+      }
+
+      if (destStatus === 'missing') {
+        try {
+          const handle = await open(
+            scriptAbs,
+            constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+            0o600,
+          );
+          try {
+            await handle.writeFile(scriptContent, 'utf8');
+          } finally {
+            await handle.close();
+          }
+        } catch (err) {
+          // If it now exists identically, reuse it; otherwise report.
+          let nowIdentical = false;
+          try {
+            const st = await lstat(scriptAbs);
+            if (st.isFile() && !st.isSymbolicLink()) {
+              const existing = await readFile(scriptAbs);
+              nowIdentical = Buffer.compare(existing, scriptBytes) === 0;
+            }
+          } catch {
+            nowIdentical = false;
+          }
+          if (!nowIdentical) {
+            return {
+              ok: false,
+              detectedExtensions,
+              addedExtensions,
+              addedPlugins,
+              error: `Auto-bootstrap rejected ${spec.name}: could not create destination ${scriptAbs}: ${err instanceof Error ? err.message : String(err)}`,
+            };
+          }
+        }
+      }
+
+      for (const ext of spec.extensions) {
+        if (!config.include.includes(ext)) {
+          config.include = [...config.include, ext];
+          addedExtensions.push(ext);
+        }
+      }
+      config.plugins = [...(config.plugins ?? []), plugin];
+      addedPlugins.push(plugin.name);
+    } finally {
+      await rm(tempDir, { recursive: true, force: true });
     }
-    config.plugins = [...(config.plugins ?? []), plugin];
-    addedPlugins.push(plugin.name);
   }
 
   return {

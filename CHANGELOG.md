@@ -5,6 +5,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Changed
+- `unshit hook` now runs `config.plugins[]` only when `--allow-plugins` is on the hook command itself, matching `scan`. To keep plugin checks in the hook, add the flag to the hook command in your own Claude Code settings, for repositories you trust.
+- `unshit init` now writes the hook command `unshit hook --stdin` instead of an `npx` command, so it needs a global install (`npm install -g unshit`). Re-running `init` migrates an existing unshit hook, keeps its `--allow-plugins` / `--no-cache` flags and leaves a single hook entry.
+- The bundled OpenCode integration calls `unshit hook --stdin` instead of `npx`, so it needs the same global install.
+- `unshit fix --swarm` runs a configured `verifyCommand` only with the new `--allow-verify` flag (`allowVerify: true` in the API); without it the run stops before changing anything.
+
+### Added
+- `unshit init --no-hook` skips installing the Claude Code hook.
+- A Claude Code plugin (PreToolUse guardrail and MCP server) that bundles its own CLI and TypeScript. The release workflow attaches it to the GitHub Release as a ZIP, separate from the npm package; marketplace install becomes available once a maintainer promotes that release.
+- The MCP server answers `ping`, resolves a missing or relative `root` against `CLAUDE_PROJECT_DIR`, and reports unknown methods, unknown tools and failed requests as errors while staying alive.
+
+### Fixed
+- Hardened the read-only git calls used by PR review, hotspots and unused-file deletion checks. Deletions are skipped when the working-tree status cannot be read.
+- `guard --changed` scopes working-tree status to the requested directory. A modified or untracked file outside it can no longer bring a same-named file into scope.
+- `guard --changed --lines` and `pr` compare the merge base directly with the current files, so local edits that shift or undo committed lines are evaluated correctly. Staged files before the first commit are included, and failures reading the diff are reported.
+- Read-only commands no longer run git filters, hooks or other commands configured by the scanned repository.
+- The `unshit_scan` and `unshit_score` MCP tools no longer write the project cache.
+- MCP file tools reject paths that resolve outside the project root, including through symlinks, before reading them.
+- `init --auto` validates generated plugins on temporary copies and no longer writes through symlinked paths.
+- `--abort` is now handled only by the `fix` command.
+- The CLI starts on Node versions that do not provide the module compile cache.
+
 ## [0.9.0] - 2026-11-30
 
 ### Added

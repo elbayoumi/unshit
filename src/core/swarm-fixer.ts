@@ -23,6 +23,7 @@ interface SwarmOpts {
   concurrency?: number;
   maxFiles?: number;
   maxDiffLines?: number;
+  allowVerify?: boolean;
 }
 
 interface SwarmRunState {
@@ -33,6 +34,7 @@ interface SwarmRunState {
   maxDiffLines: number;
   patches: Map<string, string>;
   worktrees: string[];
+  allowVerify: boolean;
 }
 
 async function runSwarmWorker(
@@ -41,7 +43,7 @@ async function runSwarmWorker(
   findings: Finding[],
   index: number,
 ): Promise<SwarmWorkerResult> {
-  const { rootDir, runId, baseSha, config, maxDiffLines, patches, worktrees } = state;
+  const { rootDir, runId, baseSha, config, maxDiffLines, patches, worktrees, allowVerify } = state;
   const wtPath = join(rootDir, '.unshit', 'wt', `${runId}-${index}`);
   const result: SwarmWorkerResult = {
     index,
@@ -76,7 +78,7 @@ async function runSwarmWorker(
       } else if (lines > maxDiffLines) {
         result.reason = `diff lines ${lines} > ${maxDiffLines}`;
       } else {
-        const verified = await runVerify(wtPath, config.verifyCommand);
+        const verified = await runVerify(wtPath, config.verifyCommand, allowVerify);
         if (!verified) {
           result.reason = 'verifyCommand failed';
         } else {
@@ -171,6 +173,7 @@ export async function runSwarmFix(scan: ScanResult, opts: SwarmOpts): Promise<Sw
   const concurrency = Math.max(1, opts.concurrency ?? 3);
   const maxFiles = Math.max(1, opts.maxFiles ?? 5);
   const maxDiffLines = opts.maxDiffLines ?? 300;
+  const allowVerify = opts.allowVerify === true;
 
   const unshitDir = join(rootDir, '.unshit');
   const runsDir = join(unshitDir, 'runs');
@@ -190,6 +193,10 @@ export async function runSwarmFix(scan: ScanResult, opts: SwarmOpts): Promise<Sw
     const { stdout: statusOut } = await git(['status', '--porcelain'], rootDir);
     if (statusOut.trim() !== '') {
       throw new Error('Refusing to start swarm fix: dirty working tree');
+    }
+
+    if (scan.config.verifyCommand && !allowVerify) {
+      throw new Error('verifyCommand is configured; rerun with --allow-verify to run it');
     }
 
     await mkdir(runsDir, { recursive: true });
@@ -216,6 +223,7 @@ export async function runSwarmFix(scan: ScanResult, opts: SwarmOpts): Promise<Sw
       maxDiffLines,
       patches,
       worktrees,
+      allowVerify,
     };
 
     // Group ai findings by disjoint relPath.

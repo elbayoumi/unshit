@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 
-const HOOK_COMMAND = 'npx -y unshit hook --stdin';
+const HOOK_COMMAND = 'unshit hook --stdin';
 
 /** Minimal payload accepted by `unshit hook --stdin`. */
 export interface UnshitHookPayload {

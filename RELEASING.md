@@ -53,3 +53,23 @@ On npmjs.com open the `unshit` package, then **Settings â†’ Trusted Publisher â†
 - Organization or user: `elbayoumi`
 - Repository: `unshit`
 - Workflow filename: `release.yml`
+
+## Plugin promotion (after the release)
+
+After the GitHub Release and npm publish succeed, promote the plugin to the
+marketplace catalog (this repo's `.claude-plugin/marketplace.json`):
+
+1. Dry run: `node scripts/promote-plugin.mjs X.Y.Z`
+2. Promote: `node scripts/promote-plugin.mjs X.Y.Z --yes`
+3. Validate: `claude plugin validate .`
+4. Commit and push: `git add .claude-plugin/marketplace.json && git commit -m "chore: promote plugin vX.Y.Z" -- .claude-plugin/marketplace.json && git push`
+
+The promotion script never commits, tags, or pushes. It verifies npm, the
+GitHub Release, both assets, the zip digest, and the plugin manifest before
+writing the catalog file.
+
+### If promotion fails
+
+Fix the reported cause and re-run the dry run, then `--yes`. The existing
+catalog file is left byte-for-byte unchanged on any failure. A stale (older)
+promotion is refused; cut a new release instead of downgrading.

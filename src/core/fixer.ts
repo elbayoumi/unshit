@@ -25,6 +25,7 @@ interface FixOptions {
   apply: boolean;
   ai: boolean;
   maxAiFiles?: number;
+  allowVerify?: boolean;
 }
 
 interface FixSummary {
@@ -113,7 +114,7 @@ async function planDeletions(
   scan: ScanResult,
   patchesByFile: FilePatches,
   skipped: FixSkip[],
-  dirtyFiles?: Set<string>,
+  dirtyFiles?: Set<string> | null,
   patchedFiles?: Set<string>,
 ): Promise<UnusedFileDeletion[]> {
   const findings = scan.findings.filter((f) => isUnusedFileRule(f.ruleId));
@@ -313,8 +314,13 @@ async function runDeterministicDryRun(
 }
 
 export async function runFix(scan: ScanResult, opts: FixOptions): Promise<FixSummary> {
+  const allowVerify = opts.allowVerify === true;
   const fileMap0 = new Map(scan.files.map((f) => [f.relPath, f]));
   const skipped: FixSkip[] = [];
+
+  if (opts.apply && opts.ai && scan.config.verifyCommand && !allowVerify) {
+    throw new Error('verifyCommand is configured; rerun with --allow-verify to run it');
+  }
 
   const outcome = opts.apply
     ? await applyDeterministicToFixedPoint(scan, skipped)
@@ -324,7 +330,7 @@ export async function runFix(scan: ScanResult, opts: FixOptions): Promise<FixSum
   const aiReverted: string[] = [];
   const aiMessages: string[] = [];
   if (opts.apply && opts.ai) {
-    const ai = await runAiFixesInWorktrees(scan, fileMap0, opts.maxAiFiles ?? 5);
+    const ai = await runAiFixesInWorktrees(scan, fileMap0, opts.maxAiFiles ?? 5, allowVerify);
     aiAttempted.push(...ai.attempted);
     aiReverted.push(...ai.reverted);
     aiMessages.push(...ai.messages);

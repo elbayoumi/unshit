@@ -1,5 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -202,6 +202,67 @@ test('unshit_check_patch: malformed input returns an error payload', async () =>
       assert.ok(typeof noInput.error === 'string' && noInput.error.length > 0);
       const badDiff = await callTool(client, 'unshit_check_patch', { root: dir, diff: 'not a diff' });
       assert.ok(typeof badDiff.error === 'string' && badDiff.error.length > 0);
+    });
+  });
+});
+
+test('unshit_check_patch: rejects traversal, absolute-outside, and symlink-escape paths', async () => {
+  await withTempRepo({ 'src/app.ts': 'export const a = 1;\n' }, async (dir) => {
+    symlinkSync('/etc', join(dir, 'escape'));
+    symlinkSync('/etc/hosts', join(dir, 'src', 'link.ts'));
+    await withMcp(async (client) => {
+      const traversal = await callTool(client, 'unshit_check_patch', { root: dir, path: '../etc/passwd', content: 'x' });
+      assert.match(traversal.error as string, /\.\.\/etc\/passwd/);
+      const absoluteOutside = await callTool(client, 'unshit_check_patch', { root: dir, path: '/etc/passwd', content: 'x' });
+      assert.match(absoluteOutside.error as string, /\/etc\/passwd/);
+      const symlinkEscape = await callTool(client, 'unshit_check_patch', { root: dir, path: 'escape/secret.ts', content: 'x' });
+      assert.match(symlinkEscape.error as string, /escape\/secret\.ts/);
+      const symlinkFile = await callTool(client, 'unshit_check_patch', { root: dir, path: 'src/link.ts', content: 'x' });
+      assert.match(symlinkFile.error as string, /src\/link\.ts/);
+    });
+  });
+});
+
+test('unshit_check_patch: rejects dangling symlinks', async () => {
+  await withTempRepo({ 'src/app.ts': 'export const a = 1;\n' }, async (dir) => {
+    symlinkSync('/no/such/target', join(dir, 'dangling'));
+    await withMcp(async (client) => {
+      const out = await callTool(client, 'unshit_check_patch', { root: dir, path: 'dangling/file.ts', content: 'x' });
+      assert.match(out.error as string, /dangling\/file\.ts/);
+    });
+  });
+});
+
+test('unshit_check_patch: accepts absolute paths inside root and new files', async () => {
+  await withTempRepo({ 'src/app.ts': 'export const a = 1;\n' }, async (dir) => {
+    await withMcp(async (client) => {
+      const absoluteInside = await callTool(client, 'unshit_check_patch', { root: dir, path: join(dir, 'src', 'app.ts'), content: 'export const a = 2;\n' });
+      assert.equal(absoluteInside.path, 'src/app.ts');
+      assert.equal(typeof absoluteInside.error, 'undefined');
+      const newFile = await callTool(client, 'unshit_check_patch', { root: dir, path: 'src/brand-new.ts', content: 'export const n = 1;\n' });
+      assert.equal(newFile.path, 'src/brand-new.ts');
+      assert.equal(typeof newFile.error, 'undefined');
+    });
+  });
+});
+
+test('unshit_check_patch: rejects traversal in diff mode too', async () => {
+  await withTempRepo({ 'src/app.ts': 'export const a = 1;\n' }, async (dir) => {
+    await withMcp(async (client) => {
+      const diff = ['--- a/../outside.ts', '+++ b/../outside.ts', '@@ -1,1 +1,2 @@', ' export const a = 1;', '+export const b = 2;', ''].join('\n');
+      const out = await callTool(client, 'unshit_check_patch', { root: dir, diff });
+      assert.match(out.error as string, /outside\.ts/);
+    });
+  });
+});
+
+test('unshit_check_patch: rejects symlink-escape paths in diff mode too', async () => {
+  await withTempRepo({ 'src/app.ts': 'export const a = 1;\n' }, async (dir) => {
+    symlinkSync('/etc', join(dir, 'escape'));
+    await withMcp(async (client) => {
+      const diff = ['--- a/escape/secret.ts', '+++ b/escape/secret.ts', '@@ -1,1 +1,2 @@', ' export const a = 1;', '+export const b = 2;', ''].join('\n');
+      const out = await callTool(client, 'unshit_check_patch', { root: dir, diff });
+      assert.match(out.error as string, /escape\/secret\.ts/);
     });
   });
 });

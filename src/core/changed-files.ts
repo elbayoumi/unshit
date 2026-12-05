@@ -1,8 +1,5 @@
-import { execFile } from 'node:child_process';
 import { stat } from 'node:fs/promises';
-import { promisify } from 'node:util';
-
-const execFileAsync = promisify(execFile);
+import { gitReadOnly, resolveRef } from './git-readonly.js';
 
 /** Inclusive line range (1-based) of a change in a file. */
 export interface LineRange {
@@ -25,7 +22,7 @@ const DIFF_ARGS = [
 async function getPathPrefix(rootDir: string): Promise<string> {
   try {
     // `--show-prefix` is resolved by git itself, so a symlinked rootDir cannot skew it.
-    const { stdout } = await execFileAsync('git', ['rev-parse', '--show-prefix'], { cwd: rootDir });
+    const { stdout } = await gitReadOnly(rootDir, ['rev-parse', '--show-prefix']);
     return stdout.replace(/\r?\n$/, '').replace(/\/$/, '');
   } catch {
     /* Not a git repo */
@@ -91,36 +88,19 @@ function parseDiffRanges(stdout: string, map: Map<string, LineRange[]>): void {
 }
 
 /** Lists untracked files, which have no diff hunks but are wholly in scope. */
-async function getUntrackedFiles(rootDir: string, prefix: string): Promise<string[]> {
-  const { stdout } = await execFileAsync('git', ['status', '--porcelain', '-z', '--untracked-files=all'], { cwd: rootDir });
-  const files: string[] = [];
-  const entries = stdout.split('\0');
-  let i = 0;
-  while (i < entries.length) {
-    const entry = entries[i] ?? '';
-    i += 1;
-    if (!entry || entry.length < 4) continue;
-    const status = entry.slice(0, 2);
-    let file = entry.slice(3);
-    if (/[RC]/.test(status)) {
-      // Skip the original-path entry that follows for renames/copies.
-      i += 1;
-    }
-    if (!status.includes('?') || !file) continue;
-    file = file.replaceAll('\\', '/');
-    if (prefix) {
-      const p = prefix + '/';
-      if (file.startsWith(p)) file = file.slice(p.length);
-    }
-    if (file) files.push(file);
-  }
-  return files;
+async function getUntrackedFiles(rootDir: string): Promise<string[]> {
+  const { stdout } = await gitReadOnly(rootDir, ['ls-files', '--others', '--exclude-standard', '-z', '--', '.'], {
+    maxBuffer: 32 * 1024 * 1024,
+  });
+  return stdout.split('\0').filter(Boolean);
 }
 
-async function assertMergeBase(rootDir: string, baseRef: string): Promise<void> {
-  if (baseRef === 'HEAD') return;
+async function resolveMergeBase(rootDir: string, baseRef: string): Promise<string> {
+  if (baseRef === 'HEAD') return 'HEAD';
   try {
-    await execFileAsync('git', ['merge-base', baseRef, 'HEAD'], { cwd: rootDir });
+    const resolved = await resolveRef(rootDir, baseRef);
+    const { stdout } = await gitReadOnly(rootDir, ['merge-base', resolved, 'HEAD']);
+    return stdout.trim();
   } catch {
     throw new Error(`unshit guard: unable to compute merge base for base ref "${baseRef}" (shallow checkout?). Re-run with fetch-depth: 0.`);
   }
@@ -140,7 +120,7 @@ async function assertWorkTree(rootDir: string): Promise<void> {
   }
   let inside: string;
   try {
-    ({ stdout: inside } = await execFileAsync('git', ['rev-parse', '--is-inside-work-tree'], { cwd: rootDir }));
+    ({ stdout: inside } = await gitReadOnly(rootDir, ['rev-parse', '--is-inside-work-tree']));
   } catch (err) {
     throw gitFailure(`unable to list changed files in "${rootDir}"`, err);
   }
@@ -151,7 +131,7 @@ async function assertWorkTree(rootDir: string): Promise<void> {
 
 async function hasHeadCommit(rootDir: string): Promise<boolean> {
   try {
-    await execFileAsync('git', ['rev-parse', '--verify', '--quiet', 'HEAD'], { cwd: rootDir });
+    await gitReadOnly(rootDir, ['rev-parse', '--verify', '--quiet', 'HEAD']);
     return true;
   } catch {
     return false;
@@ -167,13 +147,17 @@ export async function getChangedFiles(rootDir: string, baseRef = 'HEAD'): Promis
   const maxBuffer = 32 * 1024 * 1024;
 
   await assertWorkTree(rootDir);
-  await assertMergeBase(rootDir, baseRef);
+  await resolveMergeBase(rootDir, baseRef);
 
   // A fresh repo has no HEAD to diff against; `git status` below still lists everything.
   if (baseRef !== 'HEAD' || (await hasHeadCommit(rootDir))) {
+    let diffBase = baseRef;
+    if (baseRef !== 'HEAD') {
+      diffBase = await resolveRef(rootDir, baseRef);
+    }
     try {
       // -z keeps non-ASCII and whitespace-bearing names verbatim instead of quoting them.
-      const { stdout } = await execFileAsync('git', ['diff', '--relative', '--name-only', '-z', `${baseRef}...HEAD`], { cwd: rootDir, maxBuffer });
+      const { stdout } = await gitReadOnly(rootDir, ['diff', '--relative', '--name-only', '-z', `${diffBase}...HEAD`], { maxBuffer });
       for (const file of stdout.split('\0')) {
         if (file) changed.add(file.replaceAll('\\', '/'));
       }
@@ -185,7 +169,7 @@ export async function getChangedFiles(rootDir: string, baseRef = 'HEAD'): Promis
   const prefix = await getPathPrefix(rootDir);
   let status: string;
   try {
-    ({ stdout: status } = await execFileAsync('git', ['status', '--porcelain', '-z', '--untracked-files=all'], { cwd: rootDir, maxBuffer }));
+    ({ stdout: status } = await gitReadOnly(rootDir, ['status', '--porcelain', '-z', '--untracked-files=all', '--', '.'], { maxBuffer }));
   } catch (err) {
     throw gitFailure('git status failed', err);
   }
@@ -219,29 +203,24 @@ export async function getChangedFiles(rootDir: string, baseRef = 'HEAD'): Promis
  */
 export async function getChangedLineRanges(rootDir: string, baseRef = 'HEAD'): Promise<Map<string, LineRange[]>> {
   const ranges = new Map<string, LineRange[]>();
-  await assertMergeBase(rootDir, baseRef);
-
-  const targets: string[] = [];
-  if (baseRef !== 'HEAD') targets.push(`${baseRef}...HEAD`);
-  targets.push('HEAD');
-
-  for (const target of targets) {
-    try {
-      const { stdout } = await execFileAsync('git', [...DIFF_ARGS, target, '--'], { cwd: rootDir, maxBuffer: 32 * 1024 * 1024 });
-      parseDiffRanges(stdout, ranges);
-    } catch {
-      /* Not a git repo, unborn HEAD, or an unavailable base ref. */
-    }
-  }
-
-  const prefix = await getPathPrefix(rootDir);
-  try {
-    for (const file of await getUntrackedFiles(rootDir, prefix)) {
+  await assertWorkTree(rootDir);
+  const base = await resolveMergeBase(rootDir, baseRef);
+  if (base === 'HEAD' && !(await hasHeadCommit(rootDir))) {
+    for (const file of await getChangedFiles(rootDir)) {
       addChangedRange(ranges, file, { start: 1, end: Number.MAX_SAFE_INTEGER });
     }
-  } catch {
-    /* Not a git repo */
+    return ranges;
   }
 
+  // Findings refer to the current file. A single diff keeps hunks in that coordinate system.
+  try {
+    const { stdout } = await gitReadOnly(rootDir, [...DIFF_ARGS, base, '--'], { maxBuffer: 32 * 1024 * 1024 });
+    parseDiffRanges(stdout, ranges);
+    for (const file of await getUntrackedFiles(rootDir)) {
+      addChangedRange(ranges, file, { start: 1, end: Number.MAX_SAFE_INTEGER });
+    }
+  } catch (err) {
+    throw gitFailure('unable to read changed line ranges', err);
+  }
   return normalizeChangedRanges(ranges);
 }

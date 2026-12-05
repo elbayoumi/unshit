@@ -26,6 +26,7 @@ interface AiRunState {
   baseSha: string;
   config: ScanResult['config'];
   outcome: AiFixOutcome;
+  allowVerify: boolean;
 }
 
 const AI_MAX_DIFF_LINES = 300;
@@ -70,7 +71,7 @@ async function runOneFile(
   findings: Finding[],
   index: number,
 ): Promise<void> {
-  const { rootDir, runId, baseSha, config, outcome } = state;
+  const { rootDir, runId, baseSha, config, outcome, allowVerify } = state;
   const wtPath = join(rootDir, '.unshit', 'wt', `${runId}-${index}`);
   try {
     await createWorktree(rootDir, wtPath, baseSha);
@@ -89,7 +90,7 @@ async function runOneFile(
       outcome.reverted.push(relPath);
       return;
     }
-    if (!(await runVerify(wtPath, config.verifyCommand))) {
+    if (!(await runVerify(wtPath, config.verifyCommand, allowVerify))) {
       outcome.reverted.push(relPath);
       return;
     }
@@ -126,8 +127,13 @@ export async function runAiFixesInWorktrees(
   scan: ScanResult,
   fileMap: Map<string, ScanResult['files'][number]>,
   maxFiles: number,
+  allowVerify: boolean = false,
 ): Promise<AiFixOutcome> {
+  const consent = allowVerify === true;
   const outcome: AiFixOutcome = { attempted: [], landed: [], reverted: [], messages: [] };
+  if (scan.config.verifyCommand && !consent) {
+    throw new Error('verifyCommand is configured; rerun with --allow-verify to run it');
+  }
   if (!(await isGitRepo(scan.rootDir))) {
     outcome.messages.push(NO_GIT_MESSAGE);
     return outcome;
@@ -169,6 +175,7 @@ export async function runAiFixesInWorktrees(
       baseSha,
       config: scan.config,
       outcome,
+      allowVerify: consent,
     };
     try {
       for (const [index, [relPath, findings]] of entries.entries()) {

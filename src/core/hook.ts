@@ -292,7 +292,9 @@ async function scanPluginContent(
   relPath: string,
   content: string,
   config: UnshitConfig,
+  allowPlugins: boolean = false,
 ): Promise<Finding[]> {
+  if (!allowPlugins) return [];
   if (!content) return [];
   const ext = extname(relPath).toLowerCase();
   const matching = (config.plugins ?? []).filter((p) => {
@@ -348,14 +350,15 @@ export async function runHook(args: string[]): Promise<number> {
   }
 
   const noCache = args.includes('--no-cache');
+  const allowPlugins = args.includes('--allow-plugins');
   const cache = new FindingCache(rootDir, config, { noCache });
   const beforeFindings = [
     ...scanSingleContent(rootDir, relPath, beforeContent, config, { cache }),
-    ...(await scanPluginContent(rootDir, relPath, beforeContent, config)),
+    ...(await scanPluginContent(rootDir, relPath, beforeContent, config, allowPlugins)),
   ];
   const afterFindings = [
     ...scanSingleContent(rootDir, relPath, afterContent, config, { cache }),
-    ...(await scanPluginContent(rootDir, relPath, afterContent, config)),
+    ...(await scanPluginContent(rootDir, relPath, afterContent, config, allowPlugins)),
   ];
 
   const newFindings = multisetNewFindings(afterFindings, beforeFindings);

@@ -83,8 +83,9 @@ export async function git(args: string[], cwd: string): Promise<{ stdout: string
   return { stdout: stdout ?? '', stderr: stderr ?? '' };
 }
 
-export async function runVerify(cwd: string, verifyCommand?: string): Promise<boolean> {
+export async function runVerify(cwd: string, verifyCommand?: string, allowVerify: boolean = false): Promise<boolean> {
   if (!verifyCommand) return true;
+  if (allowVerify !== true) return false; // default deny
   try {
     await execFileAsync('sh', ['-c', verifyCommand], { cwd, timeout: 120_000 });
     return true;

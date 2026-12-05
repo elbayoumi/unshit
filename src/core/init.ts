@@ -11,7 +11,18 @@ const SETTINGS_DIR = '.claude';
 const SETTINGS_FILENAME = 'settings.json';
 const SETTINGS_BACKUP_FILENAME = 'settings.json.bak';
 const HOOK_MATCHER = 'Write|Edit|MultiEdit';
-const HOOK_COMMAND = 'npx -y unshit hook --stdin';
+const HOOK_COMMAND = 'unshit hook --stdin';
+const UNSHIT_HOOK_RE = /^(?:npx -y unshit|unshit) hook --stdin((?:\s+(?:--allow-plugins|--no-cache))*)\s*$/;
+
+function isEditMatcher(matcher: unknown): matcher is string {
+  if (typeof matcher !== 'string' || matcher.trim() === '') return false;
+  const tokens = matcher.split('|').map((t) => t.trim());
+  return tokens.length > 0 && tokens.every((t) => t === 'Write' || t === 'Edit' || t === 'MultiEdit');
+}
+
+function isCurrentUnshitCommand(command: string): boolean {
+  return command.trim().startsWith('unshit hook --stdin');
+}
 
 type HookEntry = { type?: string; command?: string; [key: string]: unknown };
 type HookGroup = { matcher?: string; hooks?: HookEntry[]; [key: string]: unknown };
@@ -56,17 +67,18 @@ async function backupSettingsAndReport(
   return 2;
 }
 
-function hasUnshitHook(groups: HookGroup[]): boolean {
-  return groups.some(
-    (group) =>
-      isRecord(group) &&
-      Array.isArray(group.hooks) &&
-      group.hooks.some(
-        (hook) =>
-          isRecord(hook) &&
-          typeof hook.command === 'string' &&
-          hook.command.trim() === HOOK_COMMAND,
-      ),
+function parseUnshitHookFlags(command: string): string | null {
+  const match = command.trim().match(UNSHIT_HOOK_RE);
+  if (!match) return null;
+  return match[1].trim();
+}
+
+function isUnshitHookEntry(hook: unknown): hook is HookEntry {
+  return (
+    isRecord(hook) &&
+    hook.type === 'command' &&
+    typeof hook.command === 'string' &&
+    parseUnshitHookFlags(hook.command) !== null
   );
 }
 
@@ -120,28 +132,80 @@ async function ensureClaudeHook(rootDir: string): Promise<number> {
     return backupSettingsAndReport(settingsPath, backupPath, raw, 'Invalid "hooks.PreToolUse" section');
   }
 
-  const preToolUse = (Array.isArray(hooks.PreToolUse) ? hooks.PreToolUse : []) as HookGroup[];
-  if (hasUnshitHook(preToolUse)) {
+  const preToolUse = (Array.isArray(hooks.PreToolUse) ? [...hooks.PreToolUse] : []) as HookGroup[];
+
+  // Validate hook arrays for edit-matcher groups up front.
+  for (const group of preToolUse) {
+    if (!isRecord(group) || !isEditMatcher(group.matcher)) continue;
+    if (group.hooks === undefined) continue;
+    if (!Array.isArray(group.hooks)) {
+      return backupSettingsAndReport(settingsPath, backupPath, raw, 'Invalid PreToolUse "hooks" array');
+    }
+  }
+
+  // Collect unshit hook entries across all edit-matcher groups.
+  const candidates: { flags: string; group: HookGroup; command: string }[] = [];
+  for (const group of preToolUse) {
+    if (!isRecord(group) || !isEditMatcher(group.matcher) || !Array.isArray(group.hooks)) continue;
+    for (const hook of group.hooks) {
+      const flags = isUnshitHookEntry(hook) ? parseUnshitHookFlags(hook.command as string) : null;
+      if (flags !== null) candidates.push({ flags: flags as string, group, command: hook.command as string });
+    }
+  }
+
+  const candidateInFullGroup =
+    candidates.length === 1 && candidates[0].group.matcher === HOOK_MATCHER;
+  const needsChange =
+    !(candidates.length === 1 &&
+      isCurrentUnshitCommand(candidates[0].command) &&
+      candidateInFullGroup);
+
+  if (!needsChange) {
     console.log(`[unshit init] Kept existing unshit hook in ${settingsPath}.`);
     return 0;
   }
 
-  const target = preToolUse.find(
-    (group) => isRecord(group) && group.matcher === HOOK_MATCHER,
-  );
-  if (target) {
-    if (target.hooks === undefined) {
-      target.hooks = [];
-    } else if (!Array.isArray(target.hooks)) {
-      return backupSettingsAndReport(settingsPath, backupPath, raw, 'Invalid PreToolUse "hooks" array');
+  // Remove all unshit hook entries from edit-matcher groups, tracking emptied groups.
+  const emptied = new Set<HookGroup>();
+  for (const group of preToolUse) {
+    if (!isRecord(group) || !isEditMatcher(group.matcher) || !Array.isArray(group.hooks)) continue;
+    const hadUnshit = group.hooks.some((h) => isUnshitHookEntry(h));
+    const filtered = group.hooks.filter((hook) => !isUnshitHookEntry(hook));
+    if (filtered.length !== group.hooks.length) {
+      group.hooks = filtered;
     }
-    target.hooks.push({ type: 'command', command: HOOK_COMMAND });
-  } else {
-    preToolUse.push({
-      matcher: HOOK_MATCHER,
-      hooks: [{ type: 'command', command: HOOK_COMMAND }],
-    });
+    if (hadUnshit && Array.isArray(group.hooks) && group.hooks.length === 0) {
+      emptied.add(group);
+    }
   }
+
+  // Drop groups that became empty after removing unshit hooks.
+  for (let i = preToolUse.length - 1; i >= 0; i--) {
+    if (emptied.has(preToolUse[i])) preToolUse.splice(i, 1);
+  }
+
+  // Choose flags: prefer a variant without --allow-plugins.
+  let chosenFlags = '';
+  if (candidates.length > 0) {
+    const withoutAllow = candidates.filter((c) => !c.flags.split(/\s+/).includes('--allow-plugins'));
+    const chosen = withoutAllow.length > 0 ? withoutAllow[0] : candidates[0];
+    chosenFlags = chosen.flags;
+  }
+
+  const migratedCommand = chosenFlags ? `${HOOK_COMMAND} ${chosenFlags}` : HOOK_COMMAND;
+
+  // Find or create the full matcher group for the single active hook.
+  let primary = preToolUse.find((group) => isRecord(group) && group.matcher === HOOK_MATCHER);
+  if (!primary) {
+    primary = { matcher: HOOK_MATCHER, hooks: [] };
+    preToolUse.push(primary);
+  }
+  if (primary.hooks === undefined) {
+    primary.hooks = [];
+  } else if (!Array.isArray(primary.hooks)) {
+    return backupSettingsAndReport(settingsPath, backupPath, raw, 'Invalid PreToolUse "hooks" array');
+  }
+  primary.hooks.push({ type: 'command', command: migratedCommand });
 
   const next: ClaudeSettings = {
     ...parsed,
@@ -152,13 +216,18 @@ async function ensureClaudeHook(rootDir: string): Promise<number> {
   return 0;
 }
 
+
 /**
  * Bootstraps unshit config, the Claude Code guardrail hook, and a baseline snapshot.
  * Returns 0 on success and a non-zero exit code on failure.
  */
-export async function runInit(rootDir: string, options: { force?: boolean; auto?: boolean } = {}): Promise<number> {
+export async function runInit(
+  rootDir: string,
+  options: { force?: boolean; auto?: boolean; hook?: boolean } = {},
+): Promise<number> {
   const force = options.force === true;
   const auto = options.auto === true;
+  const hook = options.hook !== false;
   const configPath = join(rootDir, CONFIG_FILENAME);
   const baselinePath = join(rootDir, BASELINE_FILENAME);
 
@@ -183,6 +252,12 @@ export async function runInit(rootDir: string, options: { force?: boolean; auto?
           `[unshit init --auto] Validated and registered plugins (${bootstrap.addedPlugins.join(', ')}) ` +
             `for extensions (${bootstrap.addedExtensions.join(', ')}) in ${configPath}.`,
         );
+        if (bootstrap.addedPlugins.length > 0) {
+          console.log(
+            `[unshit init --auto] The guardrail hook skips config plugins unless you add ` +
+              `\`--allow-plugins\` to the hook command in your own Claude settings, and only for repositories you trust.`,
+          );
+        }
       } else {
         console.log(
           `[unshit init --auto] No new auto-bootstrap plugins needed ` +
@@ -191,8 +266,13 @@ export async function runInit(rootDir: string, options: { force?: boolean; auto?
       }
     }
 
-    const settingsCode = await ensureClaudeHook(rootDir);
-    if (settingsCode !== 0) return settingsCode;
+    if (hook) {
+      const settingsCode = await ensureClaudeHook(rootDir);
+      if (settingsCode !== 0) return settingsCode;
+      console.log(
+        `[unshit init] The hook uses the global \`unshit\` binary; install it with \`npm install -g unshit\`.`,
+      );
+    }
 
     if (force || !(await exists(baselinePath))) {
       const config = await loadConfig(rootDir);
