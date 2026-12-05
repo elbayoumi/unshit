@@ -38,7 +38,10 @@ export const godFileDetector: Detector = {
           confidence: 0.9,
           file: file.relPath,
           span: { line: 1, column: 1 },
-          message: `Oversized module (${lineCount} ${COMPONENT_EXTS.has(file.ext) ? 'script ' : ''}lines${hookCount ? `, ${hookCount} hooks` : ''}; limits: ${lineLimit} lines / ${godFileMaxHooks} hooks). Split by domain.`,
+          // Hooks are a React idea: a Rust/Dart/Python module is judged on lines alone.
+          message: file.sourceFile
+            ? `Oversized module (${lineCount} ${COMPONENT_EXTS.has(file.ext) ? 'script ' : ''}lines${hookCount ? `, ${hookCount} hooks` : ''}; limits: ${lineLimit} lines / ${godFileMaxHooks} hooks). Split by domain.`
+            : `Oversized module (${lineCount} lines; limit: ${lineLimit} lines). Split by domain.`,
           evidence: `${lineCount} LOC${hookCount ? `, ${hookCount} React hooks` : ''}`,
         });
       }
