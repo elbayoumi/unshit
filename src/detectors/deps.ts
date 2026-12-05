@@ -25,6 +25,8 @@ function addUnusedTypes(deps: Map<string, unknown>, unusedRuntime: Set<string>, 
   }
 }
 
+const NON_JS_SOURCE_EXTS = new Set(['.py', '.rs', '.dart']);
+
 export const unusedDependencyDetector: Detector = {
   id: 'deps/unused-dependency',
   category: 'dead-code',
@@ -346,6 +348,8 @@ export const unlistedDependencyDetector: Detector = {
     const seen = new Set<string>();
     for (const file of ctx.files) {
       if (/(^|\/)(docs|fixtures|__fixtures__|examples)\//.test(file.relPath)) continue;
+      // Python, Rust and Dart have their own import graphs; a JS import regex over them reads string literals.
+      if (NON_JS_SOURCE_EXTS.has(file.ext)) continue;
       for (const spec of collectModuleSpecs(file)) {
         if (spec.text.startsWith('@site/') && inDocusaurusSite(file.absPath)) continue;
         const name = unlistedSpecName(spec.text, aliases, rootDeclared, declaredFor(file.relPath), workspaceNames, projectName);
