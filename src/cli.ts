@@ -85,6 +85,15 @@ export async function main(argv: string[]): Promise<number> {
   }
   const format = rawFormat as OutputFormat;
   const noCache = getFlag(rest, '--no-cache');
+  // Reject a file target before any command work, so `guard --changed` reports the
+  // same clear message instead of failing later while preparing its scope.
+  const targetPath = getTargetPath(rest);
+  const { stat } = await import('node:fs/promises');
+  const targetStat = await stat(targetPath).catch(() => undefined);
+  if (targetStat && !targetStat.isDirectory()) {
+    console.error(`unshit ${cmd}: path must be a directory, got a file: ${targetPath}`);
+    return 2;
+  }
   let guardScope: GuardScope | undefined;
   if (cmd === 'guard') {
     const { parseGuardOptions, prepareGuardScope } = await import('./cli/guard.js');
@@ -102,13 +111,7 @@ export async function main(argv: string[]): Promise<number> {
       return 3;
     }
   }
-  const targetDir = guardScope?.targetDir ?? getTargetPath(rest);
-  const { stat } = await import('node:fs/promises');
-  const targetStat = await stat(targetDir).catch(() => undefined);
-  if (targetStat && !targetStat.isDirectory()) {
-    console.error(`unshit ${cmd}: path must be a directory, got a file: ${targetDir}`);
-    return 2;
-  }
+  const targetDir = guardScope?.targetDir ?? targetPath;
   const { loadConfig } = await import('./config.js');
   const config = await loadConfig(targetDir);
 
