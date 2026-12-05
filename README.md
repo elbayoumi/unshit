@@ -168,6 +168,7 @@ Scoring is density-based by default, so a large codebase dilutes its findings an
 | `arch/import-cycle` | structural | `warn` | `manual` | Circular import cycles (TS/JS, Python, Rust, Dart via iterative Tarjan SCC) |
 | `arch/layer-violation` | structural | `error` | `manual` | Cross-layer imports violating `layers[]` rules in `unshit.config.json` |
 
+| `css/contrast` | structural | `warn` | manual | Explicitly paired opaque CSS colors below WCAG AA |
 | `css/design-drift` | structural | `info` | `ai` | Hardcoded colors where design tokens exist |
 | `ts/unused-type-export` | structural | `info` | `unsafe` | Exported types with zero cross-file references |
 | `structure/*` | structural | `error` / `warn` / `info` | `manual` | Cross-package and feature-boundary imports, feature cycles, junk drawers (see `src/detectors/structure.ts`) |
@@ -288,3 +289,29 @@ npm test
 ## License
 
 [MIT](./LICENSE) © 2026 Mohamed Ashraf (Crewloom) — see [NOTICE](./NOTICE) for attribution and trademark details.
+
+
+### Opt-in CSS contrast checks
+
+Declare the exact rendered foreground and opaque background you want to check.
+Use a standalone comment before the pair in a flat `.css` declaration block:
+
+```css
+:root {
+  /* unshit-contrast: text --inbox-label --inbox-surface */
+  --inbox-label: #536175;
+  --inbox-surface: #fcfcfb;
+}
+```
+
+The roles are `text` (4.5:1), `large-text` (3:1, only for text that qualifies)
+and `ui` (3:1 for essential control/graphical cues against adjacent colors).
+The check follows [WCAG 2.2 contrast guidance](https://www.w3.org/TR/WCAG22/#contrast-minimum)
+and [non-text contrast](https://www.w3.org/TR/WCAG22/#non-text-contrast).
+Comparison uses the unrounded ratio. Each custom property must be declared once
+in the same block and use opaque sRGB hex. Invalid annotations and unsupported
+values emit a “not assessed” information finding, not a passing result.
+Evaluate each theme/state separately. The detector does not infer rendered
+pairs, resolve the cascade or `var()`, composite transparency, or inspect
+Flutter or screenshots. A project's token generator may emit annotated CSS
+as a scan input without adding it to the application bundle.
