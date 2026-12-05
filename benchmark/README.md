@@ -58,6 +58,8 @@ afterwards, so this pass committed no stale benchmark results.
 | 14 | `--changed` / cache equivalence | `node benchmark/changed-equivalence.mjs --out …` | 20.8 s | `docs/research/perf-r14.md` |
 | 15 | Independent dead-code oracle | `node benchmark/oracle/run.mjs` | 27.0 s | `docs/research/oracle-audit.md` |
 | 16 | Polyglot recall and FP | `node benchmark/polyglot/run.mjs` | 0.8 s | `docs/research/polyglot-recall.md` |
+| 17 | Guard round 2 (guard --changed vs full scan, CLI vs MCP) | `node benchmark/guard-round2/run.mjs` | about 3 min | `docs/DELIVERY_R2_REPORT_AR.md`, `benchmark/guard-round2/README.md` |
+| 18 | Perf round 4 (guard and hook, baseline vs candidate, 100 runs) | `node benchmark/perf-round4.mjs --baseline <bin> --candidate <bin>` | about 12 min | `docs/DELIVERY_R4_REPORT_AR.md`, `docs/research/perf-r4-raw.json` |
 
 Commands with a documented default output that was **not** re-run verbatim in this pass
 because it overwrites a tracked result file: the g4 and recall defaults (run instead with

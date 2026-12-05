@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - `unshit fix --swarm` runs a configured `verifyCommand` only with the new `--allow-verify` flag (`allowVerify: true` in the API); without it the run stops before changing anything.
 - AI agent worktrees now live in your cache directory (`$XDG_CACHE_HOME` or `~/.cache`, under `unshit/wt`) instead of `.unshit/wt` inside the project, so an agent cannot reach your files by walking up from its directory. This reduces the risk; it is not a sandbox. A verify command that relied on finding files above the project no longer sees them. Worktrees left in `.unshit/wt` by earlier releases are still removed.
 - Changes that `fix --swarm --apply` lands are left unstaged, for you to review with `git diff`.
+- Added the Round 4 performance report (`docs/DELIVERY_R4_REPORT_AR.md`) and `benchmark/perf-round4.mjs`, which alternates a baseline and a candidate build over 100 runs per case.
 
 ### Added
 - `unshit score --strict`: an opt-in absolute penalty on top of the density penalty, so a large codebase cannot dilute its findings into an A. The default score is byte-identical with or without the flag, and `--json` adds `strict` and `absolutePenalty` only when it is used.
@@ -41,6 +42,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - `fix` says so when it stops at its pass limit while the last pass still changed files (a note: run `unshit fix --apply` again). Before, a long chain of unused files stopped silently with files left over.
 - `fix --apply` no longer edits or deletes a file a `Dockerfile` copies by exact name (`COPY docker/proxy.ts ./src`), since the build uses it elsewhere. Directories, globs and `COPY . .` do not protect anything.
 - `fix --apply` no longer edits or deletes generated files: a `generated/` or `__generated__/` folder, `*.generated.*` and `*.gen.*` names, or a header in the first lines such as `GENERATED FILE. DO NOT EDIT` or `@generated`. Each skipped fix is listed with its reason.
+- `guard --changed` (CLI and MCP) scans the whole project again and then filters to the changed files and lines, so a new unused file or export in the change is reported. It had skipped every cross-file rule and passed such changes. The cost is a slower run: on hono (589 files) a warm run went from 0.2 s to 2.4 s. Pass `--fast` (MCP: `fast: true`) to keep the old behaviour and skip the cross-file rules.
+- `guard --changed` lists the files that differ between the merge base and the files on disk. An edit staged and then undone, or committed and then reverted, no longer puts an unchanged file in scope.
+- The MCP server answers every request. A corrupt `unshit.baseline.json`, a missing git ref and any other failure come back as a tool result with `isError: true`, an unknown tool or method gets an error reply, and invalid JSON gets a parse error; the server keeps running. Before, a corrupt baseline stopped the process without a reply.
+- MCP tools reject arguments they do not know or that have the wrong type, instead of ignoring them. `base` in place of `baseRef` used to return `passed: true`.
+- `guard --lines` and `guard --fast` without `--changed` exit 2 instead of being ignored.
 
 ## [0.11.1] - 2026-12-03
 

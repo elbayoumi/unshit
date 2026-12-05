@@ -1,13 +1,14 @@
 import { resolve } from 'node:path';
 import { errorMessage, type CommandContext, type GuardOptions, type GuardScope } from './shared.js';
 
-const GUARD_FLAGS = new Set(['--changed', '--lines', '--no-cache', '--allow-plugins', '--json']);
+const GUARD_FLAGS = new Set(['--changed', '--lines', '--fast', '--no-cache', '--allow-plugins', '--json']);
 const GUARD_VALUE_FLAGS = new Set(['--base', '--format']);
 
 export function parseGuardOptions(args: string[]): GuardOptions {
   const positional: Array<{ value: string; index: number }> = [];
   let changedAt = -1;
   let lines = false;
+  let fast = false;
   let baseRef: string | undefined;
   const seen = new Set<string>();
   for (let index = 0; index < args.length; index++) {
@@ -25,6 +26,7 @@ export function parseGuardOptions(args: string[]): GuardOptions {
     seen.add(arg);
     if (arg === '--changed') changedAt = index;
     if (arg === '--lines') lines = true;
+    if (arg === '--fast') fast = true;
     if (GUARD_VALUE_FLAGS.has(arg)) {
       const value = args[++index];
       if (!value || !value.trim() || value.startsWith('-')) throw new Error(arg + ' requires a value');
@@ -38,10 +40,12 @@ export function parseGuardOptions(args: string[]): GuardOptions {
   }
   if (positional.length > 1) throw new Error('expected one target path; pass the comparison ref via --base <ref>');
   if (changedAt < 0 && (lines || baseRef !== undefined)) throw new Error('--lines and --base require --changed');
+  if (changedAt < 0 && fast) throw new Error('--fast requires --changed');
   return {
     targetDir: positional.length ? resolve(positional[0]!.value) : process.cwd(),
     changed: changedAt >= 0,
     lines,
+    fast,
     baseRef: baseRef ?? 'HEAD',
   };
 }
@@ -67,7 +71,7 @@ export async function runPinCommand({ scan }: CommandContext): Promise<number> {
 
 export async function runGuardCommand({ targetDir, scan, guardScope }: CommandContext): Promise<number> {
   if (!guardScope) throw new Error('guard scope was not prepared');
-  const { changed, changedFiles, changedLineRanges } = guardScope;
+  const { changed, fast, changedFiles, changedLineRanges } = guardScope;
   const { loadBaseline, evaluateGuard } = await import('../core/pinner.js');
   let baseline: Awaited<ReturnType<typeof loadBaseline>>;
   try {
@@ -85,7 +89,7 @@ export async function runGuardCommand({ targetDir, scan, guardScope }: CommandCo
     ? [...changedLineRanges.values()].reduce((sum, ranges) => sum + ranges.length, 0)
     : 0;
   const scopeLabel = changed
-    ? ` (changed: ${changedFiles?.size ?? 0} files${changedLineRanges ? `, ${lineCount} line ranges` : ''})`
+    ? ` (changed: ${changedFiles?.size ?? 0} files${changedLineRanges ? `, ${lineCount} line ranges` : ''}${fast ? ', fast: cross-file rules skipped' : ''})`
     : '';
   console.log(
     `unshit guard${scopeLabel}: ${res.passed ? 'PASS' : 'FAIL'} | score ${res.baselineScore} -> ${res.currentScore} | new: ${res.newFindings.length} | resolved: ${res.resolvedCount}`,

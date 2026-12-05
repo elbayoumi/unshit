@@ -16,16 +16,6 @@ interface JsonRpcReq {
   params?: Record<string, unknown>;
 }
 
-const KNOWN_METHODS = new Set(['initialize', 'ping', 'tools/list', 'tools/call']);
-const KNOWN_TOOLS = new Set([
-  'unshit_scan',
-  'unshit_score',
-  'unshit_guard',
-  'unshit_check_patch',
-  'unshit_explain_architecture',
-  'unshit_fix_preview',
-]);
-
 function baseDir(): string {
   const env = process.env.CLAUDE_PROJECT_DIR;
   if (typeof env === 'string' && env.trim()) return env.trim();
@@ -55,70 +45,75 @@ function sendInitialize(req: JsonRpcReq): void {
   });
 }
 
-function sendToolsList(req: JsonRpcReq): void {
-  const rootDesc = 'Scan root (default: CLAUDE_PROJECT_DIR or server working directory).';
-  send({
-    jsonrpc: '2.0',
-    id: req.id ?? null,
-    result: {
-      tools: [
-        { name: 'unshit_scan', description: 'Read-only codebase scan for dead code, clones, CSS !important, i18n leaks, and slop.', inputSchema: { type: 'object', properties: { path: { type: 'string', description: rootDesc }, root: { type: 'string', description: rootDesc } } } },
-        { name: 'unshit_score', description: 'Compute 0-100 codebase health score.', inputSchema: { type: 'object', properties: { path: { type: 'string', description: rootDesc }, root: { type: 'string', description: rootDesc } } } },
-        {
-          name: 'unshit_guard',
-          description: 'Verify current codebase against unshit.baseline.json (or git-changed files/lines with changed: true).',
-          inputSchema: {
-            type: 'object',
-            properties: {
-              path: { type: 'string', description: `${rootDesc} (alias for root).` },
-              root: { type: 'string', description: rootDesc },
-              changed: { type: 'boolean', description: 'Scope guard to git-changed files only.' },
-              baseRef: { type: 'string', description: 'Git base ref for changed comparison (default: HEAD).' },
-              lines: { type: 'boolean', description: 'Scope guard to changed line ranges only (requires changed: true).' },
-            },
-          },
-        },
-        {
-          name: 'unshit_check_patch',
-          description: 'Read-only check: the unshit findings a proposed patch (unified diff or { path, content }) would introduce versus current file content; writes nothing to disk.',
-          inputSchema: {
-            type: 'object',
-            properties: {
-              root: { type: 'string', description: rootDesc },
-              path: { type: 'string', description: 'File the proposed edit concerns (root-relative path; diff mode defaults to the diff +++ path).' },
-              diff: { type: 'string', description: 'Unified diff to apply to current file content.' },
-              content: { type: 'string', description: 'Proposed full file content (alternative to diff).' },
-            },
-          },
-        },
-        {
-          name: 'unshit_explain_architecture',
-          description: 'Read-only layer map (config layers/structure, project shape and structure verdict); with a path, the file\'s layer, allowed imports, importers and architecture findings.',
-          inputSchema: {
-            type: 'object',
-            properties: {
-              root: { type: 'string', description: rootDesc },
-              path: { type: 'string', description: 'Optional root-relative file to explain.' },
-            },
-            required: ['root'],
-          },
-        },
-        {
-          name: 'unshit_fix_preview',
-          description: 'Read-only dry run: unified diffs of the deterministic safe fixes that would be applied to a file, without writing anything to disk.',
-          inputSchema: {
-            type: 'object',
-            properties: {
-              root: { type: 'string', description: rootDesc },
-              path: { type: 'string', description: 'Root-relative file to preview fixes for.' },
-              ruleId: { type: 'string', description: 'Optional rule id to restrict the preview.' },
-            },
-            required: ['root', 'path'],
-          },
-        },
-      ],
+const ROOT_DESC = 'Scan root (default: CLAUDE_PROJECT_DIR or server working directory).';
+
+interface ToolDef {
+  name: string;
+  description: string;
+  inputSchema: { type: 'object'; properties: Record<string, { type: string; description?: string }>; required?: string[] };
+}
+
+const TOOLS: ToolDef[] = [
+  { name: 'unshit_scan', description: 'Read-only codebase scan for dead code, clones, CSS !important, i18n leaks, and slop.', inputSchema: { type: 'object', properties: { path: { type: 'string', description: ROOT_DESC }, root: { type: 'string', description: ROOT_DESC } } } },
+  { name: 'unshit_score', description: 'Compute 0-100 codebase health score.', inputSchema: { type: 'object', properties: { path: { type: 'string', description: ROOT_DESC }, root: { type: 'string', description: ROOT_DESC } } } },
+  {
+    name: 'unshit_guard',
+    description: 'Verify current codebase against unshit.baseline.json (or git-changed files/lines with changed: true).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: ROOT_DESC },
+        root: { type: 'string', description: 'Scan root (alias for path).' },
+        changed: { type: 'boolean', description: 'Scope guard to git-changed files only.' },
+        baseRef: { type: 'string', description: 'Git base ref for changed comparison (default: HEAD).' },
+        lines: { type: 'boolean', description: 'Scope guard to changed line ranges only (requires changed: true).' },
+        fast: { type: 'boolean', description: 'Scan only the changed files and skip cross-file rules such as unused files and exports (requires changed: true).' },
+      },
     },
-  });
+  },
+  {
+    name: 'unshit_check_patch',
+    description: 'Read-only check: the unshit findings a proposed patch (unified diff or { path, content }) would introduce versus current file content; writes nothing to disk.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        root: { type: 'string', description: ROOT_DESC },
+        path: { type: 'string', description: 'File the proposed edit concerns (diff mode: defaults to the diff +++ path).' },
+        diff: { type: 'string', description: 'Unified diff to apply to current file content.' },
+        content: { type: 'string', description: 'Proposed full file content (alternative to diff).' },
+      },
+    },
+  },
+  {
+    name: 'unshit_explain_architecture',
+    description: 'Read-only layer map (config layers/structure, project shape and structure verdict); with a path, the file\'s layer, allowed imports, importers and architecture findings.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        root: { type: 'string', description: ROOT_DESC },
+        path: { type: 'string', description: 'Optional root-relative file to explain.' },
+      },
+      required: ['root'],
+    },
+  },
+  {
+    name: 'unshit_fix_preview',
+    description: 'Read-only dry run: unified diffs of the deterministic safe fixes that would be applied to a file, without writing anything to disk.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        root: { type: 'string', description: ROOT_DESC },
+        path: { type: 'string', description: 'Root-relative file to preview fixes for.' },
+        ruleId: { type: 'string', description: 'Optional rule id to restrict the preview.' },
+      },
+      required: ['root', 'path'],
+    },
+  },
+];
+const TOOL_BY_NAME = new Map(TOOLS.map((tool) => [tool.name, tool]));
+
+function sendToolsList(req: JsonRpcReq): void {
+  send({ jsonrpc: '2.0', id: req.id ?? null, result: { tools: TOOLS } });
 }
 
 async function toolPayload(req: JsonRpcReq, rootDir: string): Promise<unknown> {
@@ -129,6 +124,7 @@ async function toolPayload(req: JsonRpcReq, rootDir: string): Promise<unknown> {
     changed?: boolean;
     baseRef?: string;
     lines?: boolean;
+    fast?: boolean;
   };
   const config = await loadConfig(rootDir);
 
@@ -150,7 +146,7 @@ async function toolPayload(req: JsonRpcReq, rootDir: string): Promise<unknown> {
     if (!baseline && !changed) {
       return { error: 'Missing unshit.baseline.json. Run unshit pin first.' };
     }
-    const scan = await runScan(rootDir, config, [], { noCache: true, onlyFiles: changedFiles });
+    const scan = await runScan(rootDir, config, [], { noCache: true, onlyFiles: args.fast === true ? changedFiles : undefined });
     return evaluateGuard(scan, baseline, changedFiles, changedLineRanges);
   }
 
@@ -162,80 +158,81 @@ async function toolPayload(req: JsonRpcReq, rootDir: string): Promise<unknown> {
   return { score, findings: scan.findings.slice(0, 100), totalFindings: scan.findings.length };
 }
 
-function sendToolError(req: JsonRpcReq, err: unknown): void {
+const ERROR_CODES = { parse: -32700, method: -32601, internal: -32603 } as const;
+
+function sendError(id: JsonRpcReq['id'], code: number, message: string): void {
+  send({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
+}
+
+function toolReply(req: JsonRpcReq, payload: unknown, isError = false): void {
   send({
     jsonrpc: '2.0',
     id: req.id ?? null,
-    result: { content: [{ type: 'text', text: JSON.stringify({ error: err instanceof Error ? err.message : String(err) }) }], isError: true },
+    result: { content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }], ...(isError ? { isError: true } : {}) },
   });
+}
+
+function toolError(req: JsonRpcReq, message: string): void {
+  toolReply(req, { error: message }, true);
+}
+
+/** Why the arguments do not fit the tool's schema, or null when they do. */
+function argumentProblem(tool: ToolDef, args: unknown): string | null {
+  if (args === null || typeof args !== 'object' || Array.isArray(args)) return 'arguments must be an object';
+  const record = args as Record<string, unknown>;
+  const known = tool.inputSchema.properties;
+  const unknown = Object.keys(record).filter((key) => !(key in known));
+  if (unknown.length > 0) {
+    return `Unknown argument${unknown.length > 1 ? 's' : ''} ${unknown.map((key) => `\`${key}\``).join(', ')} for ${tool.name}. Accepted: ${Object.keys(known).join(', ')}.`;
+  }
+  for (const key of tool.inputSchema.required ?? []) {
+    if (record[key] === undefined) return `Missing required argument \`${key}\` for ${tool.name}.`;
+  }
+  for (const [key, value] of Object.entries(record)) {
+    if (value !== undefined && typeof value !== known[key]!.type) {
+      return `Argument \`${key}\` of ${tool.name} must be a ${known[key]!.type}.`;
+    }
+  }
+  if (tool.name === 'unshit_guard' && record.changed !== true) {
+    for (const key of ['lines', 'fast']) {
+      if (record[key] === true) return `Argument \`${key}\` of unshit_guard requires \`changed: true\`.`;
+    }
+  }
+  return null;
+}
+
+function isErrorPayload(payload: unknown): boolean {
+  return typeof payload === 'object' && payload !== null && typeof (payload as { error?: unknown }).error === 'string';
+}
+
+async function handleToolCall(req: JsonRpcReq): Promise<void> {
+  const name = String(req.params?.name ?? '');
+  const tool = TOOL_BY_NAME.get(name);
+  if (!tool) return toolError(req, `Unknown tool: ${name}. Available: ${TOOLS.map((t) => t.name).join(', ')}.`);
+  const rawArgs = req.params?.arguments ?? {};
+  const problem = argumentProblem(tool, rawArgs);
+  if (problem) return toolError(req, problem);
+  const args = rawArgs as { path?: string; root?: string };
+  const isRootPathTool = name === 'unshit_scan' || name === 'unshit_score' || name === 'unshit_guard';
+  const rootDir = resolveRoot(typeof args.root === 'string' ? args.root : (isRootPathTool ? args.path : undefined));
+  const payload = name === 'unshit_check_patch'
+    ? await checkPatch(rootDir, {
+      path: typeof args.path === 'string' ? args.path : undefined,
+      diff: typeof (rawArgs as { diff?: unknown }).diff === 'string' ? (rawArgs as { diff: string }).diff : undefined,
+      content: typeof (rawArgs as { content?: unknown }).content === 'string' ? (rawArgs as { content: string }).content : undefined,
+    })
+    : await toolPayload(req, rootDir);
+  if (req.id !== undefined) toolReply(req, payload, isErrorPayload(payload));
 }
 
 async function handleRequest(req: JsonRpcReq): Promise<void> {
-  const isNotification = req.id === undefined;
-
-  if (req.method === 'ping') {
-    if (!isNotification) send({ jsonrpc: '2.0', id: req.id ?? null, result: {} });
-    return;
-  }
-  if (req.method.startsWith('notifications/')) return;
-  if (!KNOWN_METHODS.has(req.method)) {
-    if (!isNotification) send({ jsonrpc: '2.0', id: req.id ?? null, error: { code: -32601, message: `Method not found: ${req.method}` } });
-    return;
-  }
+  // Notifications carry no id and get no reply.
+  if (req.id === undefined || req.method.startsWith('notifications/')) return;
+  if (req.method === 'ping') return send({ jsonrpc: '2.0', id: req.id, result: {} });
   if (req.method === 'initialize') return sendInitialize(req);
   if (req.method === 'tools/list') return sendToolsList(req);
-  if (req.method !== 'tools/call') return;
-
-  const name = String(req.params?.name ?? '');
-  if (!KNOWN_TOOLS.has(name)) {
-    if (!isNotification) send({
-      jsonrpc: '2.0',
-      id: req.id ?? null,
-      result: { content: [{ type: 'text', text: JSON.stringify({ error: `Unknown tool: ${name}` }) }], isError: true },
-    });
-    return;
-  }
-
-  try {
-    if (name === 'unshit_check_patch') {
-      await sendCheckPatchResult(req);
-      return;
-    }
-
-    const args = (req.params?.arguments ?? {}) as { path?: string; root?: string };
-    const isRootPathTool = name === 'unshit_scan' || name === 'unshit_score' || name === 'unshit_guard';
-    const rootArg = typeof args.root === 'string'
-      ? args.root
-      : (isRootPathTool && typeof args.path === 'string' ? args.path : undefined);
-    const rootDir = resolveRoot(rootArg);
-
-    const payload = await toolPayload(req, rootDir);
-    if (isNotification) return;
-    send({
-      jsonrpc: '2.0',
-      id: req.id ?? null,
-      result: { content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }] },
-    });
-  } catch (err) {
-    if (isNotification) return;
-    sendToolError(req, err);
-  }
-}
-
-/** Routes tools/call to unshit_check_patch with its { path, diff, content } arguments. */
-async function sendCheckPatchResult(req: JsonRpcReq): Promise<void> {
-  const args = (req.params?.arguments ?? {}) as Record<string, unknown>;
-  const rootDir = resolveRoot(typeof args.root === 'string' ? args.root : undefined);
-  const output = await checkPatch(rootDir, {
-    path: typeof args.path === 'string' ? args.path : undefined,
-    diff: typeof args.diff === 'string' ? args.diff : undefined,
-    content: typeof args.content === 'string' ? args.content : undefined,
-  });
-  send({
-    jsonrpc: '2.0',
-    id: req.id ?? null,
-    result: { content: [{ type: 'text', text: JSON.stringify(output, null, 2) }] },
-  });
+  if (req.method === 'tools/call') return handleToolCall(req);
+  sendError(req.id, ERROR_CODES.method, `Method not found: ${req.method}`);
 }
 
 /**
@@ -251,14 +248,17 @@ export async function runMcpServer(): Promise<number> {
     try {
       req = JSON.parse(line) as JsonRpcReq;
     } catch {
+      sendError(null, ERROR_CODES.parse, 'Parse error: request is not valid JSON.');
       continue;
     }
     if (!req || typeof req.method !== 'string') continue;
     try {
       await handleRequest(req);
     } catch (err) {
-      const isNotification = req.id === undefined;
-      if (!isNotification) sendToolError(req, err);
+      if (req.id === undefined) continue;
+      const message = err instanceof Error ? err.message : String(err);
+      if (req.method === 'tools/call') toolError(req, message);
+      else sendError(req.id, ERROR_CODES.internal, message);
     }
   }
 

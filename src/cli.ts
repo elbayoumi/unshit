@@ -47,7 +47,7 @@ function printHelp(): number {
     '  hotspots [path] Rank files by churn and finding density (--since 90.days, --top 10, --json, --no-cache)',
     '  structure [path] Diagnose project directory/module health (archetype, layout, cycles, boundary leaks, verdict, --fail-on error|warn|info, --no-cache)',
     '  pin [path]     Capture unshit.baseline.json characterization snapshot (--no-cache)',
-    '  guard [path]   Fail CI/pre-commit on regressions (--changed [--base <ref>] for diff-only PRs, --lines for changed-line scope, --no-cache)',
+    '  guard [path]   Fail CI/pre-commit on regressions (--changed [--base <ref>] for diff-only PRs, --lines for changed-line scope, --fast to scan only the changed files and skip cross-file rules, --no-cache)',
     '  pr [path]      PR review: report findings introduced on branch changes vs base (--base <ref>, --format human|markdown|json)',
     '  fix [path]     Dry-run by default; pass --apply for deterministic fixes (+ --ai for OpenCode/Claude; --swarm for parallel worktree AI fixer; --swarm --allow-verify to permit configured verifyCommand; --abort to clean stale worktrees, --no-cache)',
     '  init [path]    Bootstrap config, baseline, and Claude Code PreToolUse hook (--force to overwrite, --auto to detect & validate unconfigured extensions, --no-hook to skip hook install)',
@@ -127,7 +127,8 @@ export async function main(argv: string[]): Promise<number> {
 
   const deep = cmd === 'scan' && getFlag(rest, '--deep');
   const allowPlugins = getFlag(rest, '--allow-plugins');
-  const onlyFiles = guardScope?.changedFiles;
+  // The scan stays whole unless --fast: cross-file rules need every file.
+  const onlyFiles = guardScope?.fast ? guardScope.changedFiles : undefined;
   const { runScan } = await import('./core/scanner.js');
   const scan = await runScan(targetDir, config, [], { noCache, deep, onlyFiles, allowPlugins });
   const { computeScore } = await import('./core/scorer.js');
