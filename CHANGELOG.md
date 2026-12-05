@@ -5,6 +5,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Security
+- Hardened the read-only git calls used by PR review, hotspots and unused-file deletion checks. Deletions are skipped when the working-tree status cannot be read.
+- Read-only commands no longer run git filters, hooks or other commands configured by the scanned repository.
+- MCP file tools reject paths that resolve outside the project root, including through symlinks, before reading them.
+- `init --auto` validates generated plugins on temporary copies and no longer writes through symlinked paths.
+
 ### Changed
 - `unshit hook` now runs `config.plugins[]` only when `--allow-plugins` is on the hook command itself, matching `scan`. To keep plugin checks in the hook, add the flag to the hook command in your own Claude Code settings, for repositories you trust.
 - `unshit init` now writes the hook command `unshit hook --stdin` instead of an `npx` command, so it needs a global install (`npm install -g unshit`). Re-running `init` migrates an existing unshit hook, keeps its `--allow-plugins` / `--no-cache` flags and leaves a single hook entry.
@@ -28,11 +34,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - `structure` counts Rust files as graphed, so a Rust project is assessed on its real import graph instead of being withheld at a misleading ratio (the 45/97 code files report). When a scanned language has no import parser, the `NOT ASSESSED` reason names it (for example `Not graphed: 12 .go files.`) and `--json` exposes `graph.ungraphed`.
 - A file passed as `[path]` to `scan`, `score` and the other scan commands exits 2 with `path must be a directory, got a file: <path>` instead of crashing with `fatal: ENOTDIR ... unshit.config.json`.
 - The `react/god-file` message for Rust, Dart and Python modules no longer mentions hooks (`Oversized module (803 lines; limit: 700 lines)`). The rule id is unchanged so baselines and `disabledRules` keep working.
-- Hardened the read-only git calls used by PR review, hotspots and unused-file deletion checks. Deletions are skipped when the working-tree status cannot be read.
-- Read-only commands no longer run git filters, hooks or other commands configured by the scanned repository.
 - The `unshit_scan` and `unshit_score` MCP tools no longer write the project cache.
-- MCP file tools reject paths that resolve outside the project root, including through symlinks, before reading them.
-- `init --auto` validates generated plugins on temporary copies and no longer writes through symlinked paths.
 - `--abort` is now handled only by the `fix` command.
 - The CLI starts on Node versions that do not provide the module compile cache.
 - `fix --swarm --apply` never resets or cleans your tree. If a patch cannot be applied (you edited a target file during the run), nothing is written. The old failure path ran `git checkout -- .` and `git clean -fd`; earlier releases did not reach it, because nothing was ever landed.
