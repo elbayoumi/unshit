@@ -42,13 +42,18 @@ function skipQuotedString(content: string, out: string[], i: number): number {
   return j;
 }
 
-export function stripCommentsAndStringsPreserveLines(content: string, isScss: boolean): string {
+export function stripCommentsAndStringsPreserveLines(content: string, isScss: boolean, onBlockComment?: (start: number, end: number) => void): string {
   const out = content.split('');
   let i = 0;
   while (i < content.length) {
     const c = content[i] ?? '';
     const next = content[i + 1] ?? '';
-    if (c === '/' && next === '*') { i = skipBlockComment(content, out, i); continue; }
+    if (c === '/' && next === '*') {
+      const end = skipBlockComment(content, out, i);
+      if (content.slice(end - 2, end) === '*/') onBlockComment?.(i, end);
+      i = end;
+      continue;
+    }
     if (isScss && c === '/' && next === '/') { i = skipLineComment(content, out, i); continue; }
     if (c === '"' || c === "'") { i = skipQuotedString(content, out, i); continue; }
     i++;

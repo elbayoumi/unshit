@@ -89,7 +89,7 @@ export class FindingCache {
     this.indexPath = join(this.dir, '_index.json');
     this.cfgHash = hashConfig(config);
     // Include detector semantics revision for locally linked builds at the same package version.
-    this.version = VERSION + ':2';
+    this.version = VERSION + ':3';
     this.enabled = !options?.noCache;
   }
 
