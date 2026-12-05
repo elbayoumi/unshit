@@ -69,9 +69,11 @@ export function manifestCommands(pkg: Json): string[] {
   return out;
 }
 
-/** Lines of a CI file as shell commands, without the YAML list dash, `run:` key and block marker. */
+/** Lines of a CI file as shell commands, without the YAML list dash, `run:` key, block marker and scalar quotes. */
 export function ciCommandLines(text: string): string[] {
-  return text.split('\n').map((line) => line.replace(/^\s*(?:-\s+)?(?:run:\s*)?(?:[|>][-+]?\s*)?/, '')).filter(Boolean);
+  return text.split('\n')
+    .map((line) => line.replace(/^\s*(?:-\s+)?(?:run:\s*)?(?:[|>][-+]?\s*)?/, '').replace(/^(["'])(.*)\1(?:\s+#.*)?\s*$/, '$2'))
+    .filter(Boolean);
 }
 
 /* ------------------------------------------------------------------ *

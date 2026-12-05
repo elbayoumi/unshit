@@ -45,6 +45,17 @@ test('a binary run by a workflow or composite action uses its package', async ()
   }
 });
 
+test('a quoted run value still runs its binary', async () => {
+  for (const run of ["'bun tsgo -p tsconfig.json'", '"tsgo --noEmit" # types']) {
+    const unused = await scan({
+      ...MAIN,
+      'package.json': pkg({ '@typescript/native-preview': '1' }),
+      '.github/workflows/ci.yml': `steps:\n  - run: ${run}\n`,
+    });
+    assert.deepEqual(unused, [], run);
+  }
+});
+
 test('a workflow step merely named after a binary does not use its package', async () => {
   const unused = await scan({
     ...MAIN,
