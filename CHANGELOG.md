@@ -5,6 +5,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- `unshit standards [path]`: opt-in, experimental report of each benchmarked rule per language family as measured, advisory or not-assessed, with standard references and their match level. It changes no other command.
+- Rule cards (`src/standards/cards.ts`) with a test that checks rule names, fixtures and that no citation claims more than was verified.
+- Default-output parity gate (`benchmark/parity/run.mjs`) over all frozen cases for `scan`, `score` and `pin`.
+
+### Fixed
+- The frozen benchmark runner scans each case without its `expected.json`; the label named the dependency under test and made `deps/unused-dependency` recall 0% on main.
+
 ## [0.12.0] - 2026-12-05
 
 ### Security
