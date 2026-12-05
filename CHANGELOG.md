@@ -9,12 +9,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - `unshit score --strict`: an opt-in absolute penalty on top of the density penalty, so a large codebase cannot dilute its findings into an A. The default score is byte-identical with or without the flag, and `--json` adds `strict` and `absolutePenalty` only when it is used.
 - README language-support matrix: what is scanned, graphed and rule-checked per language, and what `structure` reports for a language it cannot graph.
 
-### Fixed
-- `structure` counts Rust files as graphed, so a Rust project is assessed on its real import graph instead of being withheld at a misleading ratio (the 45/97 code files report). When a scanned language has no import parser, the `NOT ASSESSED` reason names it (for example `Not graphed: 12 .go files.`) and `--json` exposes `graph.ungraphed`.
+### Changed
+- AI agent worktrees now live in your cache directory (`$XDG_CACHE_HOME` or `~/.cache`, under `unshit/wt`) instead of `.unshit/wt` inside the project, so an agent cannot reach your files by walking up from its directory. This reduces the risk; it is not a sandbox. A verify command that relied on finding files above the project no longer sees them. Worktrees left in `.unshit/wt` by earlier releases are still removed.
+- Changes that `fix --swarm --apply` lands are left unstaged, for you to review with `git diff`.
 
 ### Fixed
+- `structure` counts Rust files as graphed, so a Rust project is assessed on its real import graph instead of being withheld at a misleading ratio (the 45/97 code files report). When a scanned language has no import parser, the `NOT ASSESSED` reason names it (for example `Not graphed: 12 .go files.`) and `--json` exposes `graph.ungraphed`.
 - A file passed as `[path]` to `scan`, `score` and the other scan commands exits 2 with `path must be a directory, got a file: <path>` instead of crashing with `fatal: ENOTDIR ... unshit.config.json`.
 - The `react/god-file` message for Rust, Dart and Python modules no longer mentions hooks (`Oversized module (803 lines; limit: 700 lines)`). The rule id is unchanged so baselines and `disabledRules` keep working.
+- `fix --swarm --apply` never resets or cleans your tree. If a patch cannot be applied (you edited a target file during the run), nothing is written. The old failure path ran `git checkout -- .` and `git clean -fd`; earlier releases did not reach it, because nothing was ever landed.
+- Two runs that find the same stale lock can no longer both take it.
+- `fix --ai` and `fix --swarm` stop and name the files when your tree changes while the agent is running. The agent is auto-approved and not sandboxed, so it can edit outside its worktree through an absolute path; unshit does not revert those edits.
+- `fix --ai` and `fix --swarm` with opencode start the agent in its worktree. opencode takes its project directory from `PWD`, which was inherited from your shell, so once it no longer hung (next entry) it would have edited your own files, even during a dry run. This does not confine the agent to the worktree.
+- `fix --ai` and `fix --swarm` close the agent's stdin. `opencode run` reads a piped stdin to the end before working, so with opencode 1.19.6 every attempt hung until the 180 s timeout and was reverted.
+- `fix --swarm --apply` now really lands the verified patches. It diffed the staging worktree against the index, which `git apply --3way` had already updated, so it saw an empty diff and reported files as applied while changing nothing.
+- A `.unshit/lock` left behind by a killed run no longer blocks the next one when its process is gone; a lock held by a live process still refuses, and the error now points to `unshit fix --abort`. `fix --ai` and `fix --swarm` share one lock implementation.
 
 ## [0.11.1] - 2026-12-03
 

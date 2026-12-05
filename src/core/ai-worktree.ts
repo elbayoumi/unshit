@@ -1,12 +1,17 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Finding } from '../contracts.js';
 import type { ScanResult } from './scanner.js';
 import {
+  acquireFixLock,
+  changedSince,
+  escapedMessage,
+  snapshotTree,
+  worktreeRoot,
   cleanupWorktrees,
   countLines,
   createWorktree,
   git,
+  releaseFixLock,
   runAiRunner,
   runVerify,
   runWithInput,
@@ -26,6 +31,7 @@ interface AiRunState {
   baseSha: string;
   config: ScanResult['config'];
   outcome: AiFixOutcome;
+  escaped?: boolean;
 }
 
 const AI_MAX_DIFF_LINES = 300;
@@ -71,10 +77,18 @@ async function runOneFile(
   index: number,
 ): Promise<void> {
   const { rootDir, runId, baseSha, config, outcome } = state;
-  const wtPath = join(rootDir, '.unshit', 'wt', `${runId}-${index}`);
+  const wtPath = join(worktreeRoot(rootDir), `${runId}-${index}`);
   try {
     await createWorktree(rootDir, wtPath, baseSha);
+    const before = await snapshotTree(rootDir);
     const aiOk = await runAiRunner(config, wtPath, relPath, findings);
+    const escaped = await changedSince(rootDir, before);
+    if (escaped.length > 0) {
+      state.escaped = true;
+      outcome.reverted.push(relPath);
+      outcome.messages.push(escapedMessage(escaped));
+      return;
+    }
     if (!aiOk) {
       outcome.reverted.push(relPath);
       return;
@@ -138,23 +152,11 @@ export async function runAiFixesInWorktrees(
     .slice(0, maxFiles);
   if (entries.length === 0) return outcome;
 
-  const unshitDir = join(scan.rootDir, '.unshit');
-  const lockPath = join(unshitDir, 'lock');
-  await mkdir(unshitDir, { recursive: true });
-
   let lockAcquired = false;
   let baseSha = '';
   try {
-    try {
-      await writeFile(lockPath, `${process.pid}\n`, { flag: 'wx' });
-      lockAcquired = true;
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException)?.code;
-      if (code === 'EEXIST') {
-        throw new Error('Swarm fix already running: lockfile exists');
-      }
-      throw err;
-    }
+    await acquireFixLock(scan.rootDir);
+    lockAcquired = true;
 
     try {
       const { stdout } = await git(['rev-parse', 'HEAD'], scan.rootDir);
@@ -174,14 +176,13 @@ export async function runAiFixesInWorktrees(
       for (const [index, [relPath, findings]] of entries.entries()) {
         outcome.attempted.push(relPath);
         await runOneFile(state, relPath, findings, index);
+        if (state.escaped) break;
       }
     } finally {
       await cleanupWorktrees(scan.rootDir);
     }
     return outcome;
   } finally {
-    if (lockAcquired) {
-      await rm(lockPath, { force: true }).catch(() => {});
-    }
+    if (lockAcquired) await releaseFixLock(scan.rootDir);
   }
 }
