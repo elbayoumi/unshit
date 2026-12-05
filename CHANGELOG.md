@@ -17,6 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Added the Round 3 report for v0.10.2 (`docs/DELIVERY_R3_REPORT_AR.md`), its labels (`docs/research/r3-holdout-labels.json`) and the round 18 re-check script (`benchmark/r3-relabel/`). No detector changed.
 
 ### Added
+- Scans report an Express child router (`express.Router()`) that reads a parent route parameter it does not receive because `mergeParams` is not set (see `docs/express-router-parent-param.md`).
 - `unshit score --strict`: an opt-in absolute penalty on top of the density penalty, so a large codebase cannot dilute its findings into an A. The default score is byte-identical with or without the flag, and `--json` adds `strict` and `absolutePenalty` only when it is used.
 - README language-support matrix: what is scanned, graphed and rule-checked per language, and what `structure` reports for a language it cannot graph.
 - `unshit init --no-hook` skips installing the Claude Code hook.
