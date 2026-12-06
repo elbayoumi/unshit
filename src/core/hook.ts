@@ -308,7 +308,7 @@ async function scanPluginContent(
     await writeFile(tempFile, content, 'utf8');
     const lines = content.split(/\r?\n/);
     const entry: FileEntry = { absPath: tempFile, relPath, ext, content, lines };
-    const findings = await runPlugins(rootDir, { ...config, plugins: matching }, [entry]);
+    const { findings } = await runPlugins(rootDir, { ...config, plugins: matching }, [entry]);
     return findings.filter((f) => !isWaived(lines, f));
   } finally {
     await rm(tempDir, { recursive: true, force: true }).catch(() => {});

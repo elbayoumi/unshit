@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import type { Finding, Patch, ScoreBreakdown, Severity, TextEdit } from '../contracts.js';
+import type { Finding, PluginFailure, Patch, ScoreBreakdown, Severity, TextEdit } from '../contracts.js';
 import { getChangedLineRanges, type LineRange } from './changed-files.js';
 import { gitReadOnly, resolveRef } from './git-readonly.js';
 import { formatUnifiedDiff } from './fixers/diff.js';
@@ -26,8 +26,10 @@ export interface PrFinding {
 
 export interface PrReport {
   baseRef: string;
-  verdict: 'pass' | 'warn' | 'fail';
+  /** 'incomplete' when a plugin failed and no error finding already fails the review. */
+  verdict: 'pass' | 'warn' | 'fail' | 'incomplete';
   findings: PrFinding[];
+  pluginFailures?: PluginFailure[];
   errorCount: number;
   warnCount: number;
   infoCount: number;
@@ -126,7 +128,7 @@ function countSeverity(findings: PrFinding[], severity: Severity): number {
   return findings.filter((f) => f.severity === severity).length;
 }
 
-function verdictFor(findings: PrFinding[]): PrReport['verdict'] {
+function verdictFor(findings: PrFinding[]): 'pass' | 'warn' | 'fail' {
   if (findings.some((f) => f.severity === 'error')) return 'fail';
   if (findings.some((f) => f.severity === 'warn')) return 'warn';
   return 'pass';
@@ -178,17 +180,19 @@ export async function reviewPullRequest(
   }));
   return {
     baseRef,
-    verdict: verdictFor(prFindings),
+    // A found error is still a FAIL; otherwise a failed plugin leaves the verdict unproven.
+    verdict: scan.pluginFailures && verdictFor(prFindings) !== 'fail' ? 'incomplete' : verdictFor(prFindings),
     findings: prFindings,
     errorCount: countSeverity(prFindings, 'error'),
     warnCount: countSeverity(prFindings, 'warn'),
     infoCount: countSeverity(prFindings, 'info'),
-    scoreDelta: await computeScoreDelta(rootDir, resolvedBase, scan),
+    scoreDelta: scan.pluginFailures ? null : await computeScoreDelta(rootDir, resolvedBase, scan),
+    ...(scan.pluginFailures ? { pluginFailures: scan.pluginFailures } : {}),
   };
 }
 
 function verdictLabel(verdict: PrReport['verdict']): string {
-  return { pass: 'PASS', warn: 'WARN', fail: 'FAIL' }[verdict];
+  return { pass: 'PASS', warn: 'WARN', fail: 'FAIL', incomplete: 'INCOMPLETE' }[verdict];
 }
 
 export function formatPrJson(report: PrReport): string {
@@ -200,6 +204,7 @@ export function formatPrHuman(report: PrReport): string {
   const lines = [
     `unshit pr: ${verdictLabel(report.verdict)} — base ${report.baseRef} — ${report.findings.length} finding(s) on changed lines (${counts})`,
   ];
+  for (const p of report.pluginFailures ?? []) lines.push(`plugin failed: ${p.plugin} — ${p.error}`);
   if (report.scoreDelta !== null) {
     lines.push(`score delta vs base: ${report.scoreDelta >= 0 ? '+' : ''}${report.scoreDelta}`);
   }
@@ -238,6 +243,7 @@ export function formatPrMarkdown(report: PrReport): string {
     '',
     `Findings introduced on changed lines: **${report.findings.length}** (${report.errorCount} errors, ${report.warnCount} warns, ${report.infoCount} infos).`,
   ];
+  for (const p of report.pluginFailures ?? []) lines.push(`Plugin failed: \`${p.plugin}\` — ${escapeMdCell(p.error)}`);
   if (report.scoreDelta !== null) {
     lines.push(`Score delta vs base: ${report.scoreDelta >= 0 ? '+' : ''}${report.scoreDelta}.`);
   }

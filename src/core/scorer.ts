@@ -1,4 +1,4 @@
-import type { Category, FileEntry, Finding, ScoreBreakdown, Severity } from '../contracts.js';
+import type { Category, FileEntry, Finding, PluginFailure, ScoreBreakdown, Severity } from '../contracts.js';
 
 const WEIGHT: Record<Severity, number> = {
   error: 4,
@@ -13,6 +13,8 @@ export interface ScoreOptions {
    * score of a project does not change when this option exists.
    */
   strict?: boolean;
+  /** Plugins that failed in this scan; any entry makes the result incomplete. */
+  pluginFailures?: PluginFailure[];
 }
 
 /** Weight of the strict absolute penalty; scaled by sqrt(points) to stay sublinear. */
@@ -53,15 +55,18 @@ export function computeScore(files: FileEntry[], findings: Finding[], options: S
     : 0;
   const score = Math.max(0, Math.min(100, Math.round(100 - densityPenalty - absolutePenalty)));
 
-  let grade: ScoreBreakdown['grade'] = 'F';
+  let grade: NonNullable<ScoreBreakdown['grade']> = 'F';
   if (score >= 90) grade = 'A';
   else if (score >= 78) grade = 'B';
   else if (score >= 62) grade = 'C';
   else if (score >= 45) grade = 'D';
 
+  const failed = options.pluginFailures ?? [];
+
   return {
     score,
-    grade,
+    grade: failed.length > 0 ? null : grade,
+    ...(failed.length > 0 ? { incomplete: true as const, pluginFailures: failed } : {}),
     ...(options.strict
       ? { strict: true, absolutePenalty: Math.round(absolutePenalty * 10) / 10 }
       : {}),
