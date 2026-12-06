@@ -20,6 +20,7 @@ import {
   CONFIG_SETUP_QUOTED_RE,
   SCRIPT_RUNNER_RE,
 } from './utils.js';
+import { dockerfileTargets, nearestPackageDeclares } from '../unused-file-refs.js';
 
 const DISK_MANIFEST_NAMES = new Set(['package.json', 'pnpm-workspace.yaml', 'tsconfig.json']);
 
@@ -160,6 +161,14 @@ function workflowScriptEntryFiles(ctx: DetectorContext, files: Set<string>): Set
   return entries;
 }
 
+const NEXT_COPIED_FILE_RE = /(^|\/)(middleware|proxy|instrumentation|instrumentation-client)\.[cm]?[jt]s$/;
+
+/** Next.js convention files that a Dockerfile copies into place, so no path in the repository shows where they load. */
+function dockerCopiedNextFiles(ctx: DetectorContext, files: Set<string>): string[] {
+  return [...dockerfileTargets(ctx, files)]
+    .filter((rel) => NEXT_COPIED_FILE_RE.test(rel) && nearestPackageDeclares(ctx.rootDir, rel, 'next') !== null);
+}
+
 const entryCache = new WeakMap<DetectorContext, Set<string>>();
 const typeEntryCache = new WeakMap<DetectorContext, Set<string>>();
 const valueOnlyEntryCache = new WeakMap<DetectorContext, Set<string>>();
@@ -193,6 +202,7 @@ export function entryPointFileSet(ctx: DetectorContext, files: FileEntry[]): Set
     ...htmlScriptEntryFiles(ctx, fileSet),
     ...workflowScriptEntryFiles(ctx, fileSet),
     ...nextConventionFiles(ctx),
+    ...dockerCopiedNextFiles(ctx, fileSet),
     ...files.map((f) => f.relPath).filter(isToolLoadedFile),
   ]);
   const valueOnly = new Set<string>();

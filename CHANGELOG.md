@@ -14,6 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - The frozen benchmark runner scans each case without its `expected.json`; the label named the dependency under test and made `deps/unused-dependency` recall 0% on main.
 - `deps/unused-dependency` no longer flags: `@svgr/cli` and `@typescript/native-preview` run as `svgr` / `tsgo` without installed `node_modules`; binaries run by CI workflow or composite action steps (including `bun <bin>`); shared configs named in tool keys such as `"prettier"` in package.json; imports from code files in a tool's dot directory (`.tool/config.ts`); and `workbox-window` when a `virtual:pwa-register` module is imported.
 - `deps/unlisted-dependency` no longer flags `virtual:` modules, or Docusaurus virtual modules (`@theme/*`, `@docusaurus/Link` and others) inside a Docusaurus site.
+- `ts/unused-export` no longer flags the default export of a swizzled Docusaurus theme file (`src/theme/**`), or the exports of a Next.js `proxy` / `middleware` / `instrumentation` file that a Dockerfile copies into place.
 
 ## [0.12.0] - 2026-12-05
 

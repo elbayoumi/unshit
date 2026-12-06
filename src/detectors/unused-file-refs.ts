@@ -257,7 +257,7 @@ function findDockerfiles(rootDir: string): string[] {
 }
 
 /** Code files a Dockerfile runs (`node x.js`) or copies into the image (`COPY x.js …`). */
-function dockerfileTargets(ctx: DetectorContext, fileSet: Set<string>): Set<string> {
+export function dockerfileTargets(ctx: DetectorContext, fileSet: Set<string>): Set<string> {
   const out = new Set<string>();
   for (const rel of findDockerfiles(ctx.rootDir)) {
     const content = safeReadText(join(ctx.rootDir, rel)).replace(/\\\r?\n/g, ' ');
@@ -294,6 +294,20 @@ function dependencyNames(rootDir: string, pkgDir: string): Set<string> {
     // not a readable manifest
   }
   return names;
+}
+
+/** True when the nearest package.json at or above `relPath` declares `name`. */
+export function nearestPackageDeclares(rootDir: string, relPath: string, name: string): { dir: string } | null {
+  for (let dir = directoryOf(relPath); ; dir = directoryOf(dir)) {
+    if (safeReadText(join(rootDir, dir, 'package.json'))) return dependencyNames(rootDir, dir).has(name) ? { dir } : null;
+    if (dir === '') return null;
+  }
+}
+
+/** Docusaurus swizzled theme components in `src/theme/**` replace theme modules by path. */
+export function isSwizzledThemeFile(rootDir: string, relPath: string): boolean {
+  const pkg = nearestPackageDeclares(rootDir, relPath, '@docusaurus/core');
+  return pkg !== null && (pkg.dir ? relPath.slice(pkg.dir.length + 1) : relPath).startsWith('src/theme/');
 }
 
 /** `<tool>.config.<ext>` at a package root: tools find these by name, never by import. */
