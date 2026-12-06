@@ -16,6 +16,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - `deps/unlisted-dependency` no longer flags `virtual:` modules, or Docusaurus virtual modules (`@theme/*`, `@docusaurus/Link` and others) inside a Docusaurus site.
 - Cached findings are no longer reused between files that have identical content but different paths, so cached and `--no-cache` scans agree. ([#40](https://github.com/elbayoumi/unshit/issues/40))
 - Running `unshit hook` no longer makes a later `scan` lose findings from rules the hook does not run. ([#41](https://github.com/elbayoumi/unshit/issues/41))
+- A failing plugin no longer produces a passing result. `scan`, `score`, `guard` and `pr` report it as incomplete and exit 3 (1 when findings already fail), no grade is given, and `pin` writes no baseline. ([#42](https://github.com/elbayoumi/unshit/issues/42))
 
 ## [0.12.0] - 2026-12-05
 

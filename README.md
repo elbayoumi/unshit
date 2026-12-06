@@ -254,6 +254,10 @@ The hook command uses the globally installed `unshit` binary, so install it firs
 
 Config plugins are skipped by the hook unless you add `--allow-plugins` to the hook command in your own Claude settings — only for repositories you trust.
 
+### When a plugin fails
+
+With `--allow-plugins`, a plugin that cannot start, times out, exits with an error or prints invalid output makes the result **incomplete**: no grade is given (`grade: null` and `incomplete: true` in JSON), `pin` writes no baseline, and `scan`, `score`, `guard` and `pr` exit 3. Findings that already fail the command still exit 1. The hook reports the error and does not block the edit.
+
 ### MCP Server (Claude Code / Cursor / Antigravity)
 
 Expose `unshit_scan`, `unshit_score`, `unshit_guard`, `unshit_check_patch`, `unshit_explain_architecture`, and `unshit_fix_preview` as MCP tools (the last three are read-only):

@@ -1,4 +1,4 @@
-import type { Detector, DetectorContext, FileEntry, Finding, UnshitConfig } from '../contracts.js';
+import type { Detector, DetectorContext, FileEntry, Finding, PluginFailure, UnshitConfig } from '../contracts.js';
 import { BUILTIN_DETECTORS } from '../detectors/index.js';
 import { collectWorkspace, createSourceFileForEntry } from '../walker.js';
 import { FindingCache, entryKey, isCacheableDetector } from './cache.js';
@@ -44,6 +44,8 @@ export interface ScanResult {
   links?: string[];
   findings: Finding[];
   detectors: Detector[];
+  /** Present only when a plugin failed, which makes the result incomplete. */
+  pluginFailures?: PluginFailure[];
 }
 
 export interface ScanOptions {
@@ -170,12 +172,17 @@ export async function runScan(
   const cache = new FindingCache(rootDir, config, { noCache: options.noCache });
   const raw = runPerFileDetectors(files, manifests, rootDir, config, cacheable, cache);
   await runCrossFileDetectors(raw, files, manifests, rootDir, config, crossFile, options, usageSources);
+  let pluginFailures: PluginFailure[] = [];
   if (options.allowPlugins) {
-    const pluginFindings = await runPlugins(rootDir, config, files);
-    raw.push(...pluginFindings);
+    const plugins = await runPlugins(rootDir, config, files);
+    raw.push(...plugins.findings);
+    pluginFailures = plugins.failures;
   }
   cache.flush();
 
   const findings = dedupeAndSort(raw, fileMap);
-  return { rootDir, config, files, manifests, usageSources, links, findings, detectors };
+  return {
+    rootDir, config, files, manifests, usageSources, links, findings, detectors,
+    ...(pluginFailures.length > 0 ? { pluginFailures } : {}),
+  };
 }

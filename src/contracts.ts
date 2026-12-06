@@ -115,9 +115,19 @@ export interface Detector {
   fix?(file: FileEntry, finding: Finding): Patch | null;
 }
 
+/** A configured plugin that ran and did not return a usable result. */
+export interface PluginFailure {
+  plugin: string;
+  error: string;
+}
+
 export interface ScoreBreakdown {
   score: number;
-  grade: 'A' | 'B' | 'C' | 'D' | 'F';
+  /** null when the result is incomplete: no grade is given for checks that did not run. */
+  grade: 'A' | 'B' | 'C' | 'D' | 'F' | null;
+  /** Present only when a check did not run. `score` then covers the checks that did. */
+  incomplete?: true;
+  pluginFailures?: PluginFailure[];
   /** Present only for `score --strict`. */
   strict?: boolean;
   /** Points the strict absolute penalty removed, present only for `score --strict`. */
