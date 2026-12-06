@@ -118,6 +118,7 @@ export const DEFAULT_CONFIG: UnshitConfig = {
     'static/lib',
   ],
   disabledRules: [],
+  runtimeTokens: [],
   godFileMaxLines: 350,
   godFileMaxHooks: 15,
   complexityMax: 25,
