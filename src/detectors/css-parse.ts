@@ -3,8 +3,9 @@ export const CSS_EXTS = new Set(['.css', '.scss']);
 /** Component formats whose `<style>` blocks hold CSS/SCSS. */
 export const COMPONENT_STYLE_EXTS = new Set(['.vue', '.svelte', '.astro']);
 
-const STYLE_BLOCK_RE = /<style\b([^>]*)>([\s\S]*?)<\/style\s*>/gi;
-const SCRIPT_BLOCK_RANGE_RE = /<script\b[^>]*>[\s\S]*?<\/script\s*>/gi;
+// Match markup regions in source order. A comment can contain a script tag, and
+// a script body can contain a literal comment opener. Neither opens a new region.
+const COMPONENT_REGION_RE = /<!--[\s\S]*?(?:-->|$)|<script\b[^>]*>[\s\S]*?<\/script\s*>|<style\b([^>]*)>([\s\S]*?)<\/style\s*>/gi;
 const STYLE_LANG_RE = /\blang\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
 /** Style languages where `//` starts a line comment. */
 const LINE_COMMENT_STYLE_LANGS = new Set(['scss', 'sass', 'less', 'stylus', 'postcss']);
@@ -17,20 +18,14 @@ interface StyleBody {
 }
 
 /**
- * Ranges of the `<style>` block bodies in a component. A `<style>` written inside
- * a `<script>` block is script text, not a stylesheet, so those matches are skipped.
+ * Ranges of live `<style>` block bodies in a component. Skip scripts and HTML
+ * comments before interpreting a style tag, preserving its original offset.
  */
 export function componentStyleBodies(content: string): StyleBody[] {
-  const scriptRanges: Array<[number, number]> = [];
-  for (const match of content.matchAll(SCRIPT_BLOCK_RANGE_RE)) {
-    const start = match.index ?? 0;
-    scriptRanges.push([start, start + match[0].length]);
-  }
-
   const bodies: StyleBody[] = [];
-  for (const match of content.matchAll(STYLE_BLOCK_RE)) {
+  for (const match of content.matchAll(COMPONENT_REGION_RE)) {
+    if (match[2] === undefined) continue;
     const tagStart = match.index ?? 0;
-    if (scriptRanges.some(([start, end]) => tagStart >= start && tagStart < end)) continue;
     const body = match[2] ?? '';
     if (!body.trim()) continue;
     const bodyStart = tagStart + match[0].indexOf('>') + 1;
