@@ -8,6 +8,8 @@ export function formatScanOutput(
   score: ScoreBreakdown,
   format: OutputFormat,
 ): string {
+  const failedNames = (score.pluginFailures ?? []).map((p) => p.plugin).join(', ');
+
   if (format === 'json') {
     return JSON.stringify({ score, findings }, null, 2);
   }
@@ -33,6 +35,19 @@ export function formatScanOutput(
                 },
               ],
             })),
+            ...(score.incomplete
+              ? {
+                  invocations: [
+                    {
+                      executionSuccessful: false,
+                      toolExecutionNotifications: (score.pluginFailures ?? []).map((p) => ({
+                        level: 'error',
+                        message: { text: `plugin ${p.plugin} failed: ${p.error}` },
+                      })),
+                    },
+                  ],
+                }
+              : {}),
           },
         ],
       },
@@ -43,7 +58,9 @@ export function formatScanOutput(
 
   if (format === 'markdown') {
     const lines = [
-      `# unshit Report — Score: **${score.score}/100 (${score.grade})**`,
+      score.incomplete
+        ? `# unshit Report — **INCOMPLETE** (plugin failed: ${failedNames}) — partial score ${score.score}/100, no grade`
+        : `# unshit Report — Score: **${score.score}/100 (${score.grade})**`,
       '',
       `Scanned **${score.totalFiles}** files (${score.totalLines} lines) · **${score.totalFindings}** findings`,
       '',
@@ -57,7 +74,9 @@ export function formatScanOutput(
   }
 
   const header = [
-    `unshit · Health Score: ${score.score}/100 (Grade ${score.grade})`,
+    score.incomplete
+      ? `unshit · INCOMPLETE (plugin failed: ${failedNames}) — partial score ${score.score}/100, no grade`
+      : `unshit · Health Score: ${score.score}/100 (Grade ${score.grade})`,
     `Files: ${score.totalFiles} | Lines: ${score.totalLines} | Findings: ${score.totalFindings} (error:${score.bySeverity.error}, warn:${score.bySeverity.warn}, info:${score.bySeverity.info})`,
     '',
   ];

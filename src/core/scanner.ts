@@ -1,7 +1,7 @@
-import type { Detector, DetectorContext, FileEntry, Finding, UnshitConfig } from '../contracts.js';
+import type { Detector, DetectorContext, FileEntry, Finding, PluginFailure, UnshitConfig } from '../contracts.js';
 import { BUILTIN_DETECTORS } from '../detectors/index.js';
 import { collectWorkspace, createSourceFileForEntry } from '../walker.js';
-import { FindingCache, hashContent, isCacheableDetector } from './cache.js';
+import { FindingCache, entryKey, isCacheableDetector } from './cache.js';
 import { isWaived } from './finding-utils.js';
 import { runPlugins } from './plugin-runner.js';
 
@@ -44,6 +44,8 @@ export interface ScanResult {
   links?: string[];
   findings: Finding[];
   detectors: Detector[];
+  /** Present only when a plugin failed, which makes the result incomplete. */
+  pluginFailures?: PluginFailure[];
 }
 
 export interface ScanOptions {
@@ -71,15 +73,16 @@ function runPerFileDetectors(
   cache: FindingCache,
 ): Finding[] {
   const raw: Finding[] = [];
+  const ruleIds = cacheable.map((d) => d.id);
   for (const file of files) {
-    const contentHash = hashContent(file.content);
-    const cached = cache.get(contentHash, file.relPath);
+    const key = entryKey(file.content, file.relPath, 'scan', ruleIds);
+    const cached = cache.get(key, file.relPath);
     if (cached) {
       raw.push(...cached);
       continue;
     }
     if (cacheable.length === 0) {
-      cache.set(contentHash, []);
+      cache.set(key, []);
       continue;
     }
     const parsed = createSourceFileForEntry(file);
@@ -88,7 +91,7 @@ function runPerFileDetectors(
       const ctx: DetectorContext = { rootDir, config, files: [file], manifests };
       const fileFindings: Finding[] = [];
       for (const detector of cacheable) fileFindings.push(...detector.detect(ctx));
-      cache.set(contentHash, fileFindings);
+      cache.set(key, fileFindings);
       raw.push(...fileFindings);
     } finally {
       if (parsed) file.sourceFile = undefined;
@@ -169,12 +172,17 @@ export async function runScan(
   const cache = new FindingCache(rootDir, config, { noCache: options.noCache });
   const raw = runPerFileDetectors(files, manifests, rootDir, config, cacheable, cache);
   await runCrossFileDetectors(raw, files, manifests, rootDir, config, crossFile, options, usageSources);
+  let pluginFailures: PluginFailure[] = [];
   if (options.allowPlugins) {
-    const pluginFindings = await runPlugins(rootDir, config, files);
-    raw.push(...pluginFindings);
+    const plugins = await runPlugins(rootDir, config, files);
+    raw.push(...plugins.findings);
+    pluginFailures = plugins.failures;
   }
   cache.flush();
 
   const findings = dedupeAndSort(raw, fileMap);
-  return { rootDir, config, files, manifests, usageSources, links, findings, detectors };
+  return {
+    rootDir, config, files, manifests, usageSources, links, findings, detectors,
+    ...(pluginFailures.length > 0 ? { pluginFailures } : {}),
+  };
 }
