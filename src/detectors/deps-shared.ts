@@ -74,7 +74,7 @@ export function packageName(spec: string): string | null {
 const BUILTINS = new Set(builtinModules.map((name) => name.split('/')[0] ?? name));
 
 // `npm:` is Deno's npm-package protocol, resolved outside package.json.
-const RUNTIME_BUILTIN_PROTOCOLS = new Set(['node', 'bun', 'deno', 'jsr', 'npm', 'cloudflare', 'workerd', 'edge-runtime']);
+const RUNTIME_BUILTIN_PROTOCOLS = new Set(['node', 'bun', 'deno', 'jsr', 'npm', 'cloudflare', 'workerd', 'edge-runtime', 'virtual']);
 
 /** Bare specifier = not relative, not absolute, not `#` imports, not a runtime builtin. */
 export function isBareSpec(spec: string): boolean {
@@ -246,8 +246,8 @@ export function scriptInvokesCommand(value: string, command: string): boolean {
     if (j < tokens.length && RUNNER_EXEC_SUBCOMMANDS.has(tokens[j]!)) {
       j = skipRunnerFlags(tokens, j + 1);
       if (j < tokens.length && tokens[j] === command) return true;
-    } else if ((first === 'yarn' || first === 'pnpm') && tokens[j] === command) {
-      // `yarn webpack` / `pnpm webpack` run the binary (the caller rules out a same-named script).
+    } else if ((first === 'yarn' || first === 'pnpm' || first === 'bun') && tokens[j] === command) {
+      // `yarn webpack` / `pnpm webpack` / `bun webpack` run the binary (the caller rules out a same-named script).
       return true;
     }
   }

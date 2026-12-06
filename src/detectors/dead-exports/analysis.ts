@@ -15,6 +15,7 @@ import {
   TYPES_STAR,
   VALUES_STAR,
 } from './utils.js';
+import { isSwizzledThemeFile } from '../unused-file-refs.js';
 
 const analysisCache = new WeakMap<DetectorContext, Analysis>();
 
@@ -102,6 +103,7 @@ function processFile(state: AnalysisState, file: FileEntry): void {
   if (state.valueOnlyEntryPoints.has(file.relPath)) consume(state, file.relPath, VALUES_STAR);
   else if (state.entryPoints.has(file.relPath)) consume(state, file.relPath, STAR);
   if (state.typeEntryPoints.has(file.relPath)) consume(state, file.relPath, TYPES_STAR);
+  if (isSwizzledThemeFile(state.ctx.rootDir, file.relPath)) consume(state, file.relPath, 'default');
   const isComponent = COMPONENT_FILE_RE.test(file.relPath);
   if (isComponent) {
     // Component templates reference names the script AST cannot see: be conservative and treat every identifier as a use.

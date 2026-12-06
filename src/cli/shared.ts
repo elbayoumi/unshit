@@ -1,8 +1,15 @@
 import { resolve } from 'node:path';
-import type { ScoreBreakdown, Severity, UnshitConfig } from '../contracts.js';
+import type { PluginFailure, ScoreBreakdown, Severity, UnshitConfig } from '../contracts.js';
 import type { OutputFormat } from '../core/reporters.js';
 import type { LineRange } from '../core/changed-files.js';
 import type { ScanResult } from '../core/scanner.js';
+
+/** Exit code for a result that cannot be trusted because a check did not run. */
+export const EXIT_INCOMPLETE = 3;
+
+export function failedPluginNames(failures: PluginFailure[]): string {
+  return failures.map((f) => f.plugin).join(', ');
+}
 
 export const SEV_RANK: Record<Severity, number> = { info: 1, warn: 2, error: 3 };
 

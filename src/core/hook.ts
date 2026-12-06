@@ -18,7 +18,7 @@ import {
   noInlineI18nTernaryDetector,
   redundantCatchDetector,
 } from '../detectors/ts-ast.js';
-import { FindingCache, hashContent } from './cache.js';
+import { FindingCache, entryKey } from './cache.js';
 import { isPathExcluded } from './exclude.js';
 import { findingFingerprint, isWaived } from './finding-utils.js';
 import { normalizePayload, type NormalizedHookPayload } from './hook-payload.js';
@@ -83,8 +83,12 @@ export function scanSingleContent(
 
   const lines = content.split(/\r?\n/);
   const cache = options.cache ?? new FindingCache(rootDir, config, { noCache: options.noCache });
-  const contentHash = hashContent(content);
-  const cached = cache.get(contentHash, relPath);
+  const disabled = new Set(config.disabledRules);
+  const detectors = HOOK_DETECTORS.filter(
+    (d) => !disabled.has(d.id) && !SINGLE_FILE_SKIP.has(d.id) && d.scope !== 'project',
+  );
+  const key = entryKey(content, relPath, 'hook', detectors.map((d) => d.id));
+  const cached = cache.get(key, relPath);
   if (cached) {
     return cached.filter((f) => !isWaived(lines, f));
   }
@@ -103,16 +107,11 @@ export function scanSingleContent(
         : undefined,
   };
 
-  const disabled = new Set(config.disabledRules);
   const ctx = { rootDir, config, files: [file] };
   const findings: Finding[] = [];
-  for (const detector of HOOK_DETECTORS) {
-    if (disabled.has(detector.id) || SINGLE_FILE_SKIP.has(detector.id)) continue;
-    if (detector.scope === 'project') continue;
-    findings.push(...detector.detect(ctx));
-  }
+  for (const detector of detectors) findings.push(...detector.detect(ctx));
 
-  cache.set(contentHash, findings);
+  cache.set(key, findings);
   return findings.filter((f) => !isWaived(file.lines, f));
 }
 
@@ -309,7 +308,7 @@ async function scanPluginContent(
     await writeFile(tempFile, content, 'utf8');
     const lines = content.split(/\r?\n/);
     const entry: FileEntry = { absPath: tempFile, relPath, ext, content, lines };
-    const findings = await runPlugins(rootDir, { ...config, plugins: matching }, [entry]);
+    const { findings } = await runPlugins(rootDir, { ...config, plugins: matching }, [entry]);
     return findings.filter((f) => !isWaived(lines, f));
   } finally {
     await rm(tempDir, { recursive: true, force: true }).catch(() => {});

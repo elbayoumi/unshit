@@ -122,6 +122,7 @@ export const DEFAULT_CONFIG: UnshitConfig = {
   godFileMaxHooks: 15,
   complexityMax: 25,
   cloneMinTokens: 80,
+  scanComponentStyles: false,
   aiRunner: 'opencode',
   aiModel: 'opencode/big-pickle',
 };

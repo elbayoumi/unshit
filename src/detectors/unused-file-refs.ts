@@ -1,5 +1,5 @@
 import ts from 'typescript';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import type { DetectorContext } from '../contracts.js';
 import { basenameOf, directoryOf } from '../core/project-paths.js';
 import { safeReadText } from './deps-shared.js';
@@ -278,6 +278,39 @@ function dockerfileTargets(ctx: DetectorContext, fileSet: Set<string>): Set<stri
   return out;
 }
 
+/**
+ * Where each repository file named by a `COPY` / `ADD` lands, relative to the `WORKDIR` in force.
+ * Copies from another stage, and destinations outside that directory or built from variables, are left out.
+ */
+export function dockerCopies(ctx: DetectorContext, fileSet: Set<string>): Array<{ source: string; destination: string }> {
+  const out: Array<{ source: string; destination: string }> = [];
+  for (const rel of findDockerfiles(ctx.rootDir)) {
+    const dockerBases = [...new Set([directoryOf(rel), ''])];
+    let workdir = '/';
+    for (const line of safeReadText(join(ctx.rootDir, rel)).replace(/\\\r?\n/g, ' ').split(/\r?\n/)) {
+      if (/^\s*FROM\s/i.test(line)) workdir = '/';
+      const moved = /^\s*WORKDIR\s+(\S+)/i.exec(line)?.[1];
+      if (moved) workdir = posix.resolve(workdir, moved.replace(/"/g, ''));
+      const m = /^\s*(?:COPY|ADD)\s+(.*)$/i.exec(line);
+      if (!m || /--from=/.test(m[1] ?? '')) continue;
+      const tokens = (m[1] ?? '').replace(/[[\],"]/g, ' ').split(/\s+/).filter((t) => t && !t.startsWith('--'));
+      const target = tokens.pop();
+      if (!target || target.includes('$')) continue;
+      for (const token of tokens) {
+        for (const base of dockerBases) {
+          const source = resolveExactRef(base, token, fileSet);
+          if (!source) continue;
+          const isDirectory = target.endsWith('/') || tokens.length > 1 || posix.extname(target) === '';
+          const landed = posix.resolve(workdir, target, isDirectory ? basenameOf(source) : '.');
+          const destination = posix.relative(workdir, landed);
+          if (!destination.startsWith('..')) out.push({ source, destination });
+        }
+      }
+    }
+  }
+  return out;
+}
+
 /* ------------------------------------------------------------------ *
  * Framework and tool conventions
  * ------------------------------------------------------------------ */
@@ -294,6 +327,20 @@ function dependencyNames(rootDir: string, pkgDir: string): Set<string> {
     // not a readable manifest
   }
   return names;
+}
+
+/** True when the nearest package.json at or above `relPath` declares `name`. */
+export function nearestPackageDeclares(rootDir: string, relPath: string, name: string): { dir: string } | null {
+  for (let dir = directoryOf(relPath); ; dir = directoryOf(dir)) {
+    if (safeReadText(join(rootDir, dir, 'package.json'))) return dependencyNames(rootDir, dir).has(name) ? { dir } : null;
+    if (dir === '') return null;
+  }
+}
+
+/** Docusaurus swizzled theme components in `src/theme/**` replace theme modules by path. */
+export function isSwizzledThemeFile(rootDir: string, relPath: string): boolean {
+  const pkg = nearestPackageDeclares(rootDir, relPath, '@docusaurus/core');
+  return pkg !== null && (pkg.dir ? relPath.slice(pkg.dir.length + 1) : relPath).startsWith('src/theme/');
 }
 
 /** `<tool>.config.<ext>` at a package root: tools find these by name, never by import. */

@@ -168,7 +168,7 @@ Scoring is density-based by default, so a large codebase dilutes its findings an
 | `arch/import-cycle` | structural | `warn` | `manual` | Circular import cycles (TS/JS, Python, Rust, Dart via iterative Tarjan SCC) |
 | `arch/layer-violation` | structural | `error` | `manual` | Cross-layer imports violating `layers[]` rules in `unshit.config.json` |
 
-| `css/design-drift` | structural | `info` | `ai` | Hardcoded colors where design tokens exist |
+| `css/design-drift` | structural | `info` | `ai` | Hardcoded colors where design tokens exist; with `scanComponentStyles`, also inside `<style>` blocks of `.vue` / `.svelte` / `.astro` |
 | `ts/unused-type-export` | structural | `info` | `unsafe` | Exported types with zero cross-file references |
 | `structure/*` | structural | `error` / `warn` / `info` | `manual` | Cross-package and feature-boundary imports, feature cycles, junk drawers (see `src/detectors/structure.ts`) |
 | `db/query-in-loop` | structural | `warn` | `manual` | ORM queries (Prisma, TypeORM, Drizzle) executed inside loops |
@@ -199,6 +199,7 @@ Create `unshit.config.json` in your project root to customize thresholds, exclud
   "godFileMaxHooks": 15,
   "complexityMax": 25,
   "cloneMinTokens": 80,
+  "scanComponentStyles": false,
   "aiRunner": "opencode",
   "aiModel": "opencode/big-pickle",
   "verifyCommand": "npm run typecheck && npm test"
@@ -253,6 +254,10 @@ Block AI-generated slop (`!important`, `any`, inline i18n ternaries, `.unwrap()`
 The hook command uses the globally installed `unshit` binary, so install it first with `npm install -g unshit`. `unshit init` writes this hook (unless `--no-hook`) and migrates older `npx -y unshit hook --stdin` entries in place, preserving flags such as `--no-cache`.
 
 Config plugins are skipped by the hook unless you add `--allow-plugins` to the hook command in your own Claude settings — only for repositories you trust.
+
+### When a plugin fails
+
+With `--allow-plugins`, a plugin that cannot start, times out, exits with an error or prints invalid output makes the result **incomplete**: no grade is given (`grade: null` and `incomplete: true` in JSON), `pin` writes no baseline, and `scan`, `score`, `guard` and `pr` exit 3. Findings that already fail the command still exit 1. The hook reports the error and does not block the edit.
 
 ### MCP Server (Claude Code / Cursor / Antigravity)
 

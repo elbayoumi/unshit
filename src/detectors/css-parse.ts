@@ -1,5 +1,67 @@
 export const CSS_EXTS = new Set(['.css', '.scss']);
 
+/** Component formats whose `<style>` blocks hold CSS/SCSS. */
+export const COMPONENT_STYLE_EXTS = new Set(['.vue', '.svelte', '.astro']);
+
+const STYLE_BLOCK_RE = /<style\b([^>]*)>([\s\S]*?)<\/style\s*>/gi;
+const SCRIPT_BLOCK_RANGE_RE = /<script\b[^>]*>[\s\S]*?<\/script\s*>/gi;
+const STYLE_LANG_RE = /\blang\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
+/** Style languages where `//` starts a line comment. */
+const LINE_COMMENT_STYLE_LANGS = new Set(['scss', 'sass', 'less', 'stylus', 'postcss']);
+
+interface StyleBody {
+  start: number;
+  end: number;
+  /** True when the block declares a language with `//` line comments, such as `lang="scss"`. */
+  lineComments: boolean;
+}
+
+/**
+ * Ranges of the `<style>` block bodies in a component. A `<style>` written inside
+ * a `<script>` block is script text, not a stylesheet, so those matches are skipped.
+ */
+export function componentStyleBodies(content: string): StyleBody[] {
+  const scriptRanges: Array<[number, number]> = [];
+  for (const match of content.matchAll(SCRIPT_BLOCK_RANGE_RE)) {
+    const start = match.index ?? 0;
+    scriptRanges.push([start, start + match[0].length]);
+  }
+
+  const bodies: StyleBody[] = [];
+  for (const match of content.matchAll(STYLE_BLOCK_RE)) {
+    const tagStart = match.index ?? 0;
+    if (scriptRanges.some(([start, end]) => tagStart >= start && tagStart < end)) continue;
+    const body = match[2] ?? '';
+    if (!body.trim()) continue;
+    const bodyStart = tagStart + match[0].indexOf('>') + 1;
+    const lang = STYLE_LANG_RE.exec(match[1] ?? '');
+    const name = (lang?.[1] ?? lang?.[2] ?? lang?.[3] ?? '').trim().toLowerCase();
+    bodies.push({ start: bodyStart, end: bodyStart + body.length, lineComments: LINE_COMMENT_STYLE_LANGS.has(name) });
+  }
+  return bodies;
+}
+
+/**
+ * Returns a component's `<style>` block bodies with every other byte blanked,
+ * newlines kept, so offsets, lines and columns in the result match the original
+ * file. Comments and strings are stripped inside each block, using that block's
+ * own `lang` so a `//` comment is only stripped where the language has them.
+ * Returns null when the file has no non-empty `<style>` block.
+ */
+export function extractComponentStyles(content: string): string | null {
+  const bodies = componentStyleBodies(content);
+  if (bodies.length === 0) return null;
+  const out: string[] = content.split('').map((ch) => (ch === '\n' || ch === '\r' ? ch : ' '));
+  for (const body of bodies) {
+    const clean = stripCommentsAndStringsPreserveLines(content.slice(body.start, body.end), body.lineComments);
+    for (let i = 0; i < clean.length; i++) {
+      const ch = clean[i] ?? '';
+      if (ch !== '\n' && ch !== '\r') out[body.start + i] = ch;
+    }
+  }
+  return out.join('');
+}
+
 function blankChar(ch: string): string {
   return ch === '\n' ? '\n' : ' ';
 }
