@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Added
+- `css/design-drift` reads `<style>` and `<style scoped>` blocks in `.vue`, `.svelte` and `.astro` files when the new `scanComponentStyles` setting is on, reusing the tokens declared in `.css`/`.scss`. The setting is off by default, so existing findings, scores and exit codes do not change. ([#57](https://github.com/elbayoumi/unshit/issues/57))
 - `unshit standards [path]`: opt-in, experimental report of each benchmarked rule per language family as measured, advisory or not-assessed, with standard references and their match level. It changes no other command.
 - Rule cards (`src/standards/cards.ts`) with a test that checks rule names, fixtures and that no citation claims more than was verified.
 - Default-output parity gate (`benchmark/parity/run.mjs`) over all frozen cases for `scan`, `score` and `pin`.
