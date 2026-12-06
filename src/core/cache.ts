@@ -38,6 +38,19 @@ export function hashContent(content: string): string {
   return createHash('sha256').update(content).digest('hex');
 }
 
+/**
+ * Key of one cached result. Rules read the path (test files are skipped) and
+ * `scan` and `hook` run different rule sets, so content alone is not enough.
+ */
+export function entryKey(
+  content: string,
+  relPath: string,
+  producer: 'scan' | 'hook',
+  ruleIds: string[],
+): string {
+  return hashContent(JSON.stringify([producer, relPath, ruleIds, hashContent(content)]));
+}
+
 function hashConfig(config: UnshitConfig): string {
   // Only fields that affect per-file detector output. Keep stable key order.
   const relevant = {
@@ -89,7 +102,7 @@ export class FindingCache {
     this.indexPath = join(this.dir, '_index.json');
     this.cfgHash = hashConfig(config);
     // Include detector semantics revision for locally linked builds at the same package version.
-    this.version = VERSION + ':2';
+    this.version = VERSION + ':3';
     this.enabled = !options?.noCache;
   }
 
@@ -111,19 +124,19 @@ export class FindingCache {
     }
   }
 
-  get(contentHash: string, relPath: string): Finding[] | undefined {
+  get(key: string, relPath: string): Finding[] | undefined {
     if (!this.enabled) return undefined;
     this.loadIndex();
-    const indexed = this.index.get(contentHash);
+    const indexed = this.index.get(key);
     if (indexed) return fromCachedFindings(indexed, relPath);
     try {
-      const raw = readFileSync(join(this.dir, `${contentHash}.json`), 'utf8');
+      const raw = readFileSync(join(this.dir, `${key}.json`), 'utf8');
       const entry = JSON.parse(raw) as CacheEntry;
       if (entry.v !== this.version || entry.c !== this.cfgHash || !Array.isArray(entry.f)) {
         return undefined;
       }
       // Promote to in-memory index so repeated lookups (and flush) are cheap.
-      this.index.set(contentHash, entry.f);
+      this.index.set(key, entry.f);
       this.indexDirty = true;
       return fromCachedFindings(entry.f, relPath);
     } catch {
@@ -131,11 +144,11 @@ export class FindingCache {
     }
   }
 
-  set(contentHash: string, findings: Finding[]): void {
+  set(key: string, findings: Finding[]): void {
     if (!this.enabled) return;
     this.loadIndex();
     const cached = toCachedFindings(findings);
-    this.index.set(contentHash, cached);
+    this.index.set(key, cached);
     this.indexDirty = true;
     try {
       if (!this.ensured) {
@@ -148,7 +161,7 @@ export class FindingCache {
         f: cached,
       };
       // Keep per-hash files for compatibility with existing tools/tests.
-      writeFileSync(join(this.dir, `${contentHash}.json`), JSON.stringify(entry));
+      writeFileSync(join(this.dir, `${key}.json`), JSON.stringify(entry));
     } catch {
       /* cache is best-effort; never fail a scan */
     }
