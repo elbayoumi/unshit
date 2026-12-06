@@ -247,3 +247,16 @@ test('Dart import graph ignores imports in nested comments and multiline strings
   assert.deepEqual(graph.outgoingOf('lib/two.dart'), ['lib/one.dart']);
   assert.equal(graph.stats.resolved, graph.stats.internalSpecs);
 });
+
+test('Dart import graph keeps a real import after a raw string ending in a backslash', () => {
+  const ctx = ctxFrom({
+    'lib/one.dart': [
+      "const raw = r'''ends with a backslash\\''';",
+      "import 'real.dart';",
+    ].join('\n'),
+    'lib/real.dart': 'void run() {}',
+  });
+  const graph = buildImportGraph(ctx);
+  assert.deepEqual(graph.outgoingOf('lib/one.dart'), ['lib/real.dart']);
+  assert.equal(graph.stats.resolved, graph.stats.internalSpecs);
+});

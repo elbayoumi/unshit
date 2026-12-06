@@ -72,6 +72,44 @@ function skipQuotedString(content: string, out: string[], i: number, q: string):
   return j;
 }
 
+const IDENTIFIER_CHAR_RE = /[\w$]/;
+
+/** A raw string literal: `r'…'`, `r"…"` or the triple-quoted form, never an identifier ending in `r`. */
+function isRawStringStart(content: string, i: number): boolean {
+  if (content[i] !== 'r') return false;
+  const quote = content[i + 1];
+  if (quote !== '"' && quote !== "'") return false;
+  const previous = i > 0 ? content[i - 1] : undefined;
+  return previous === undefined || !IDENTIFIER_CHAR_RE.test(previous);
+}
+
+/**
+ * Skips a raw string, where a backslash is an ordinary character: `r'''ends with a backslash\'''`
+ * closes at those quotes, so what follows is code and must not stay masked.
+ */
+function skipRawString(content: string, out: string[], i: number): number {
+  const quote = content[i + 1]!;
+  out[i] = ' ';
+  let j = i + 1;
+  const triple = content[j + 1] === quote && content[j + 2] === quote;
+  const opener = triple ? 3 : 1;
+  for (let k = 0; k < opener; k++) out[j + k] = ' ';
+  j += opener;
+  while (j < content.length) {
+    if (content[j] === quote) {
+      if (!triple) { out[j] = ' '; return j + 1; }
+      if (content[j + 1] === quote && content[j + 2] === quote) {
+        out[j] = out[j + 1] = out[j + 2] = ' ';
+        return j + 3;
+      }
+    }
+    if (!triple && content[j] === '\n') return j;
+    blankKeepNewlines(out, j, content);
+    j++;
+  }
+  return j;
+}
+
 function skipStringLike(lang: 'rust' | 'dart' | 'python', content: string, out: string[], i: number, c: string): number {
   if (lang === 'rust' && c === "'") {
     const next = skipRustCharLiteral(content, out, i);
@@ -95,6 +133,7 @@ export function maskCommentsAndStrings(lang: 'rust' | 'dart' | 'python', content
     if ((lang === 'rust' || lang === 'dart') && c === '/' && next === '/') { i = skipLineComment(content, out, i); continue; }
     if (lang === 'python' && c === '#') { i = skipLineComment(content, out, i); continue; }
     if ((lang === 'rust' || lang === 'dart') && c === '/' && next === '*') { i = skipBlockComment(content, out, i); continue; }
+    if (isRawStringStart(content, i)) { i = skipRawString(content, out, i); continue; }
     if (c === '"' || c === "'") { i = skipStringLike(lang, content, out, i, c); continue; }
     i++;
   }

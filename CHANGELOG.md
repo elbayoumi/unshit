@@ -11,6 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Default-output parity gate (`benchmark/parity/run.mjs`) over all frozen cases for `scan`, `score` and `pin`.
 
 ### Fixed
+- Dart architecture graphs no longer count import-like text inside comments or strings as an import, and no longer lose a real `import` that follows a raw string ending in a backslash.
 - The frozen benchmark runner scans each case without its `expected.json`; the label named the dependency under test and made `deps/unused-dependency` recall 0% on main.
 
 ## [0.12.0] - 2026-12-05
