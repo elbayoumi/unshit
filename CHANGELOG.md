@@ -12,6 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Fixed
 - The frozen benchmark runner scans each case without its `expected.json`; the label named the dependency under test and made `deps/unused-dependency` recall 0% on main.
+- `deps/unused-dependency` no longer flags: `@svgr/cli` and `@typescript/native-preview` run as `svgr` / `tsgo` without installed `node_modules`; binaries run by CI workflow or composite action steps (including `bun <bin>`); shared configs named in tool keys such as `"prettier"` in package.json; imports from code files in a tool's dot directory (`.tool/config.ts`); and `workbox-window` when a `virtual:pwa-register` module is imported.
+- `deps/unlisted-dependency` no longer flags `virtual:` modules, or Docusaurus virtual modules (`@theme/*`, `@docusaurus/Link` and others) inside a Docusaurus site.
 - Cached findings are no longer reused between files that have identical content but different paths, so cached and `--no-cache` scans agree. ([#40](https://github.com/elbayoumi/unshit/issues/40))
 - Running `unshit hook` no longer makes a later `scan` lose findings from rules the hook does not run. ([#41](https://github.com/elbayoumi/unshit/issues/41))
 

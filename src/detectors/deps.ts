@@ -10,7 +10,7 @@ import {
 import {
   binNames, eslintShorthandUsed, isImplicitlyRequired, manifestCommands,
   mentionsString, mentionsToken, sharedConfigTexts, withoutCommentLines,
-  nodeModulesPaths,
+  nodeModulesPaths, ciCommandLines, dotDirCodeTexts, toolKeyText,
 } from './deps-usage.js';
 import { findNearestDocusaurusSiteDir } from '../core/import-graph/util.js';
 import { compilesOwnStyles, peerCredited, type ManifestCache } from './deps-peers.js';
@@ -131,9 +131,17 @@ export const unusedDependencyDetector: Detector = {
           }
         } catch { /* no workflows */ }
       }
+      const actionsDir = join(ctx.rootDir, '.github', 'actions');
+      for (const action of safeReaddirNames(actionsDir)) {
+        for (const name of ['action.yml', 'action.yaml']) {
+          const text = safeReadText(join(actionsDir, action, name));
+          if (text) out.push(withoutCommentLines(name, text));
+        }
+      }
       return out;
     };
     const workflows = workflowTexts();
+    const ciCommands = workflows.flatMap(ciCommandLines);
     const rootToolConfigFiles = collectToolConfigFiles(ctx.rootDir, '', ctx.manifests);
     const packageDeps = (pkg: Record<string, unknown>): Map<string, unknown> => {
       const deps = new Map<string, unknown>();
@@ -164,18 +172,25 @@ export const unusedDependencyDetector: Detector = {
       const otherFileTexts = files.filter((f) => !usageOnly.has(f) && !/(^|\/)package\.json$/.test(f.relPath)).map((f) => f.content);
       const ownedManifests = (ctx.manifests ?? []).filter((m) => ownerOf(m) === dir && !/(^|\/)package\.json$/.test(m));
       const manifestTexts = ownedManifests.map((m) => safeReadText(join(ctx.rootDir, m)));
+      const dotDirTexts = dotDirCodeTexts(pkgDirAbs);
+      const toolKeyTexts = [toolKeyText(pkg), ...(dir !== '' && root !== null ? [toolKeyText(root)] : [])];
       const configured = (name: string): boolean =>
         configuredByTopLevelKey(pkg, name) || (dir !== '' && root !== null && configuredByTopLevelKey(root, name));
       const referencedElsewhere = (name: string): boolean =>
         configTexts.some((t) => mentionsToken(t, name))
         || workflows.some((t) => mentionsToken(t, name))
         || otherFileTexts.some((t) => mentionsString(t, name))
+        || dotDirTexts.some((t) => mentionsString(t, name))
+        || toolKeyTexts.some((t) => mentionsString(t, name))
         || manifestTexts.some((t) => mentionsToken(t, name));
       for (const name of deps.keys()) {
         if (isCommonTooling(name) || name.startsWith('@types/')) continue;
         if (used.has(name)) continue;
         const bins = binNames(name, pkgDirAbs, ctx.rootDir);
         if (commandsReference(commands, scripts, name, bins) || commandFrom(dir, name, bins)) continue;
+        if (commandsReference(ciCommands, scripts, name, bins)) continue;
+        // vite-plugin-pwa's register modules load workbox-window.
+        if (name === 'workbox-window' && importedFrom(dir, 'virtual:pwa-register')) continue;
         if (isImplicitlyRequired(name, { declared, commands, configTexts, manifest: pkg, dirs: ownedDirs })) continue;
         if (eslintShorthandUsed(name, eslintTexts)) continue;
         if (compilesOwnStyles({ rootDir: ctx.rootDir, pkgDirAbs, files, manifestCache }, name)) continue;
@@ -270,6 +285,9 @@ function isTsconfigAlias(spec: string, keys: Set<string>): boolean {
   return false;
 }
 
+/** Modules Docusaurus generates or aliases inside a site; none is an installable package. */
+const DOCUSAURUS_VIRTUAL_RE = /^(?:@theme(?:-original|-init)?|@generated|@docusaurus\/(?:BrowserOnly|ComponentCreator|ErrorBoundary|ExecutionEnvironment|Head|Interpolate|Link|Noop|Translate|constants|isInternalUrl|renderRoutes|router|useBaseUrl|useBrokenLinks|useDocusaurusContext|useGlobalData|useIsBrowser|useRouteContext))(?:\/|$)/;
+
 function isBareImportSpec(spec: string, aliases: Set<string>): boolean {
   if (!isBareSpec(spec)) return false;
   return !isTsconfigAlias(spec, aliases);
@@ -347,7 +365,7 @@ export const unlistedDependencyDetector: Detector = {
     for (const file of ctx.files) {
       if (/(^|\/)(docs|fixtures|__fixtures__|examples)\//.test(file.relPath)) continue;
       for (const spec of collectModuleSpecs(file)) {
-        if (spec.text.startsWith('@site/') && inDocusaurusSite(file.absPath)) continue;
+        if ((spec.text.startsWith('@site/') || DOCUSAURUS_VIRTUAL_RE.test(spec.text)) && inDocusaurusSite(file.absPath)) continue;
         const name = unlistedSpecName(spec.text, aliases, rootDeclared, declaredFor(file.relPath), workspaceNames, projectName);
         if (!name) continue;
         const key = `${file.relPath}|${name}`;
