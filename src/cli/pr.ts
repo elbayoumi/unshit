@@ -1,4 +1,4 @@
-import { errorMessage, getOpt, type CommandContext } from './shared.js';
+import { EXIT_INCOMPLETE, errorMessage, getOpt, type CommandContext } from './shared.js';
 
 export async function runPrCommand({ targetDir, scan, rest }: CommandContext): Promise<number> {
   const { reviewPullRequest, isGitWorkTree, resolvePrBaseRef, formatPrHuman, formatPrMarkdown, formatPrJson } = await import('../core/pr-review.js');
@@ -22,5 +22,6 @@ export async function runPrCommand({ targetDir, scan, rest }: CommandContext): P
   if (format === 'json') console.log(formatPrJson(report));
   else if (format === 'markdown') console.log(formatPrMarkdown(report));
   else console.log(formatPrHuman(report));
-  return report.errorCount > 0 ? 1 : 0;
+  if (report.errorCount > 0) return 1;
+  return report.verdict === 'incomplete' ? EXIT_INCOMPLETE : 0;
 }

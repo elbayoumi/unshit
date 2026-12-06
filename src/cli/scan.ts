@@ -1,5 +1,5 @@
 import type { Severity } from '../contracts.js';
-import { SEV_RANK, getOpt, type CommandContext } from './shared.js';
+import { EXIT_INCOMPLETE, SEV_RANK, getOpt, type CommandContext } from './shared.js';
 import { getStructureVerdict } from './structure.js';
 
 export async function runScanCommand({ rest, scan, score, format }: CommandContext): Promise<number> {
@@ -14,5 +14,5 @@ export async function runScanCommand({ rest, scan, score, format }: CommandConte
     const minRank = SEV_RANK[failOn];
     if (scan.findings.some((f) => SEV_RANK[f.severity] >= minRank)) return 1;
   }
-  return 0;
+  return score.incomplete ? EXIT_INCOMPLETE : 0;
 }

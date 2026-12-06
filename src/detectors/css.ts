@@ -1,9 +1,11 @@
-import type { Detector, DetectorContext, Finding } from '../contracts.js';
+import type { Detector, DetectorContext, FileEntry, Finding } from '../contracts.js';
 import {
+  COMPONENT_STYLE_EXTS,
   CSS_EXTS,
   CUSTOM_PROPERTY_DEFINITION_RE,
   HARDCODED_COLOR_RES,
   buildLineOffsets,
+  extractComponentStyles,
   isExemptImportantContext,
   lineAtOffset,
   maskColorExemptFunctions,
@@ -63,19 +65,38 @@ export const cssNoImportantDetector: Detector = {
 };
 
 
+/**
+ * Components whose `<style>` blocks `css/design-drift` reads when
+ * `scanComponentStyles` is on. `.vue` and `.svelte` arrive in `files` when
+ * `include` scans them; `.astro` is not in the default `include`, so it arrives
+ * through `usageSources`, which is where components outside `include` are read.
+ */
+function componentStyles(ctx: DetectorContext): Array<{ file: FileEntry; clean: string }> {
+  const out: Array<{ file: FileEntry; clean: string }> = [];
+  const seen = new Set<string>();
+  for (const file of [...ctx.files, ...(ctx.usageSources ?? [])]) {
+    if (!COMPONENT_STYLE_EXTS.has(file.ext) || seen.has(file.relPath)) continue;
+    seen.add(file.relPath);
+    const clean = extractComponentStyles(file.content);
+    if (clean !== null) out.push({ file, clean });
+  }
+  return out;
+}
+
 export const cssDesignDriftDetector: Detector = {
   id: 'css/design-drift',
   category: 'css',
   tier: 'structural',
   severity: 'info',
-  description: 'Flags hardcoded colors in declarations when design tokens exist (skipping :root, token definitions, url(), and var() fallbacks).',
+  description: 'Flags hardcoded colors in declarations when design tokens exist (skipping :root, token definitions, url(), and var() fallbacks). With `scanComponentStyles`, it also reads `<style>` blocks in .vue/.svelte/.astro files.',
   detect(ctx: DetectorContext): Finding[] {
-    const cssFiles = ctx.files.filter((file) => CSS_EXTS.has(file.ext));
+    const stylesheets = ctx.files
+      .filter((file) => CSS_EXTS.has(file.ext))
+      .map((file) => ({ file, clean: stripCommentsAndStringsPreserveLines(file.content, file.ext === '.scss') }));
     const tokenByColor = new Map<string, string>();
     let definitionCount = 0;
 
-    for (const file of cssFiles) {
-      const clean = stripCommentsAndStringsPreserveLines(file.content, file.ext === '.scss');
+    for (const { clean } of stylesheets) {
       const re = new RegExp(CUSTOM_PROPERTY_DEFINITION_RE);
       let match: RegExpExecArray | null;
       while ((match = re.exec(clean)) !== null) {
@@ -88,10 +109,14 @@ export const cssDesignDriftDetector: Detector = {
     }
     if (definitionCount === 0) return [];
 
+    // Component `<style>` blocks are read, never used as token definitions: the
+    // token map stays the stylesheets' `--x: value` declarations, so opting in
+    // adds findings in components and changes none in `.css`/`.scss` files.
+    const targets = ctx.config.scanComponentStyles ? [...stylesheets, ...componentStyles(ctx)] : stylesheets;
+
     const findings: Finding[] = [];
     const seen = new Set<string>();
-    for (const file of cssFiles) {
-      const clean = stripCommentsAndStringsPreserveLines(file.content, file.ext === '.scss');
+    for (const { file, clean } of targets) {
       const offsets = buildLineOffsets(clean);
 
       walkCssScopes(

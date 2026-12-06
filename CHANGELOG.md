@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Added
+- `css/design-drift` reads `<style>` and `<style scoped>` blocks in `.vue`, `.svelte` and `.astro` files when the new `scanComponentStyles` setting is on, reusing the tokens declared in `.css`/`.scss`. The setting is off by default, so existing findings, scores and exit codes do not change. ([#57](https://github.com/elbayoumi/unshit/issues/57))
 - `unshit standards [path]`: opt-in, experimental report of each benchmarked rule per language family as measured, advisory or not-assessed, with standard references and their match level. It changes no other command.
 - Rule cards (`src/standards/cards.ts`) with a test that checks rule names, fixtures and that no citation claims more than was verified.
 - Default-output parity gate (`benchmark/parity/run.mjs`) over all frozen cases for `scan`, `score` and `pin`.
@@ -17,6 +18,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - `ts/unused-export` no longer flags the default export of a swizzled Docusaurus theme file (`src/theme/**`), or the exports of a Next.js `proxy` / `middleware` / `instrumentation` file that a Dockerfile copies into place.
 - Cached findings are no longer reused between files that have identical content but different paths, so cached and `--no-cache` scans agree. ([#40](https://github.com/elbayoumi/unshit/issues/40))
 - Running `unshit hook` no longer makes a later `scan` lose findings from rules the hook does not run. ([#41](https://github.com/elbayoumi/unshit/issues/41))
+- A failing plugin no longer produces a passing result. `scan`, `score`, `guard` and `pr` report it as incomplete and exit 3 (1 when findings already fail), no grade is given, and `pin` writes no baseline. ([#42](https://github.com/elbayoumi/unshit/issues/42))
 
 ## [0.12.0] - 2026-12-05
 

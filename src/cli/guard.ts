@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { errorMessage, type CommandContext, type GuardOptions, type GuardScope } from './shared.js';
+import { EXIT_INCOMPLETE, errorMessage, failedPluginNames, type CommandContext, type GuardOptions, type GuardScope } from './shared.js';
 
 const GUARD_FLAGS = new Set(['--changed', '--lines', '--fast', '--no-cache', '--allow-plugins', '--json']);
 const GUARD_VALUE_FLAGS = new Set(['--base', '--format']);
@@ -63,6 +63,10 @@ export async function prepareGuardScope(options: GuardOptions): Promise<GuardSco
 }
 
 export async function runPinCommand({ scan }: CommandContext): Promise<number> {
+  if (scan.pluginFailures) {
+    console.error(`unshit pin: incomplete, baseline not written (plugin failed: ${failedPluginNames(scan.pluginFailures)}).`);
+    return EXIT_INCOMPLETE;
+  }
   const { createBaseline } = await import('../core/pinner.js');
   const snap = await createBaseline(scan);
   console.log(`Pinned baseline: ${snap.score.score}/100 (${snap.fingerprints.length} findings, ${Object.keys(snap.fileHashes).length} files) -> unshit.baseline.json`);
@@ -91,14 +95,21 @@ export async function runGuardCommand({ targetDir, scan, guardScope }: CommandCo
   const scopeLabel = changed
     ? ` (changed: ${changedFiles?.size ?? 0} files${changedLineRanges ? `, ${lineCount} line ranges` : ''}${fast ? ', fast: cross-file rules skipped' : ''})`
     : '';
+  // A found regression is still a FAIL; without one, a failed plugin means nothing was proven.
+  const incomplete = res.passed ? scan.pluginFailures : undefined;
+  const verdict = incomplete ? 'INCOMPLETE' : res.passed ? 'PASS' : 'FAIL';
   console.log(
-    `unshit guard${scopeLabel}: ${res.passed ? 'PASS' : 'FAIL'} | score ${res.baselineScore} -> ${res.currentScore} | new: ${res.newFindings.length} | resolved: ${res.resolvedCount}`,
+    `unshit guard${scopeLabel}: ${verdict} | score ${res.baselineScore} -> ${res.currentScore} | new: ${res.newFindings.length} | resolved: ${res.resolvedCount}`,
   );
   if (!res.passed) {
     for (const f of res.newFindings.slice(0, 20)) {
       console.error(`  NEW [${f.ruleId}] ${f.file}:${f.span.line} — ${f.message}`);
     }
     return 1;
+  }
+  if (incomplete) {
+    console.error(`unshit guard: incomplete (plugin failed: ${failedPluginNames(incomplete)}).`);
+    return EXIT_INCOMPLETE;
   }
   return 0;
 }
