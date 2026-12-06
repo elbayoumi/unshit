@@ -30,6 +30,8 @@ const KNOWN_BINS: Readonly<Record<string, readonly string[]>> = {
   '@biomejs/biome': ['biome'],
   '@changesets/cli': ['changeset'],
   '@commitlint/cli': ['commitlint'],
+  '@svgr/cli': ['svgr'],
+  '@typescript/native-preview': ['tsgo'],
   'dotenv-cli': ['dotenv'],
   'npm-run-all': ['npm-run-all', 'run-s', 'run-p'],
   'npm-run-all2': ['npm-run-all', 'run-s', 'run-p'],
@@ -65,6 +67,13 @@ export function manifestCommands(pkg: Json): string[] {
     }
   }
   return out;
+}
+
+/** Lines of a CI file as shell commands, without the YAML list dash, `run:` key, block marker and scalar quotes. */
+export function ciCommandLines(text: string): string[] {
+  return text.split('\n')
+    .map((line) => line.replace(/^\s*(?:-\s+)?(?:run:\s*)?(?:[|>][-+]?\s*)?/, '').replace(/^(["'])(.*)\1(?:\s+#.*)?\s*$/, '$2'))
+    .filter(Boolean);
 }
 
 /* ------------------------------------------------------------------ *
@@ -219,6 +228,45 @@ export function eslintShorthandUsed(name: string, eslintTexts: readonly string[]
 }
 
 /* ------------------------------------------------------------------ *
+ * Config outside the scanned sources
+ * ------------------------------------------------------------------ */
+
+/** package.json keys whose value can name a shared config or plugin package. */
+const TOOL_CONFIG_KEYS = [
+  'ava', 'babel', 'c8', 'commitlint', 'eslintConfig', 'jest', 'lint-staged', 'nyc',
+  'prettier', 'release', 'remarkConfig', 'stylelint', 'xo',
+] as const;
+
+/** The tool settings written inside a package.json, as one JSON text. */
+export function toolKeyText(manifest: Json): string {
+  return JSON.stringify(TOOL_CONFIG_KEYS.map((key) => manifest[key] ?? null));
+}
+
+/** Dot directories that hold caches or generated bundles, which mention everything. */
+const GENERATED_DOT_DIRS: ReadonlySet<string> = new Set([
+  '.git', '.next', '.nuxt', '.yarn', '.cache', '.turbo', '.svelte-kit', '.docusaurus',
+  '.vercel', '.output', '.expo', '.pnpm-store', '.claude',
+]);
+const MAX_CONFIG_BYTES = 256 * 1024;
+
+/** Code files directly inside a tool's dot directory (`.tool/config.ts`), comment lines removed. */
+export function dotDirCodeTexts(pkgDirAbs: string): string[] {
+  const out: string[] = [];
+  for (const dir of listDir(pkgDirAbs)) {
+    if (!dir.startsWith('.') || GENERATED_DOT_DIRS.has(dir)) continue;
+    for (const file of listDir(join(pkgDirAbs, dir))) {
+      if (!/\.[cm]?[jt]sx?$/.test(file)) continue;
+      const path = join(pkgDirAbs, dir, file);
+      try {
+        const stat = statSync(path);
+        if (stat.isFile() && stat.size <= MAX_CONFIG_BYTES) out.push(withoutCommentLines(file, readFileSync(path, 'utf8')));
+      } catch { /* unreadable */ }
+    }
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------------ *
  * Mentions by name
  * ------------------------------------------------------------------ */
 
@@ -256,8 +304,6 @@ export function nodeModulesPaths(text: string): string[] {
 /* ------------------------------------------------------------------ *
  * Shared workspace configs
  * ------------------------------------------------------------------ */
-
-const MAX_CONFIG_BYTES = 256 * 1024;
 
 function exportTarget(value: unknown): string | undefined {
   if (typeof value === 'string') return value;

@@ -134,7 +134,7 @@ export async function main(argv: string[]): Promise<number> {
   const { runScan } = await import('./core/scanner.js');
   const scan = await runScan(targetDir, config, [], { noCache, deep, onlyFiles, allowPlugins });
   const { computeScore } = await import('./core/scorer.js');
-  const score = computeScore(scan.files, scan.findings, { strict: strictScore });
+  const score = computeScore(scan.files, scan.findings, { strict: strictScore, pluginFailures: scan.pluginFailures });
 
   const handler = SCAN_HANDLERS[cmd]!;
   const exitCode = await handler({ rest, targetDir, config, scan, score, format, guardScope });
