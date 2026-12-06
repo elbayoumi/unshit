@@ -20,7 +20,7 @@ import {
   CONFIG_SETUP_QUOTED_RE,
   SCRIPT_RUNNER_RE,
 } from './utils.js';
-import { dockerfileTargets, nearestPackageDeclares } from '../unused-file-refs.js';
+import { dockerCopies, nearestPackageDeclares } from '../unused-file-refs.js';
 
 const DISK_MANIFEST_NAMES = new Set(['package.json', 'pnpm-workspace.yaml', 'tsconfig.json']);
 
@@ -161,12 +161,19 @@ function workflowScriptEntryFiles(ctx: DetectorContext, files: Set<string>): Set
   return entries;
 }
 
-const NEXT_COPIED_FILE_RE = /(^|\/)(middleware|proxy|instrumentation|instrumentation-client)\.[cm]?[jt]s$/;
+const NEXT_LOADED_PATH_RE = /^(?:src\/)?(?:middleware|proxy|instrumentation|instrumentation-client)\.[cm]?[jt]s$/;
 
-/** Next.js convention files that a Dockerfile copies into place, so no path in the repository shows where they load. */
+/** Files that a Dockerfile copies to where Next.js loads them by name: the app root or its `src/`. */
 function dockerCopiedNextFiles(ctx: DetectorContext, files: Set<string>): string[] {
-  return [...dockerfileTargets(ctx, files)]
-    .filter((rel) => NEXT_COPIED_FILE_RE.test(rel) && nearestPackageDeclares(ctx.rootDir, rel, 'next') !== null);
+  return dockerCopies(ctx, files)
+    .filter(({ source, destination }) => {
+      const app = nearestPackageDeclares(ctx.rootDir, source, 'next');
+      if (app === null) return false;
+      // The image may mirror the repository, so the app's own directory can prefix the destination.
+      const inApp = app.dir && destination.startsWith(`${app.dir}/`) ? destination.slice(app.dir.length + 1) : destination;
+      return NEXT_LOADED_PATH_RE.test(inApp);
+    })
+    .map(({ source }) => source);
 }
 
 const entryCache = new WeakMap<DetectorContext, Set<string>>();

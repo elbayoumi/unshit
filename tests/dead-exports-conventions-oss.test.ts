@@ -39,6 +39,16 @@ test('a Dockerfile copy does not protect a proxy file outside a Next.js app', as
   assert.equal(found.length, 2);
 });
 
+test('only a copy to the app root or src counts as loaded by Next.js', async () => {
+  const files = { 'package.json': manifest({ next: '1' }), 'docker/proxy.ts': PROXY };
+  const left = async (dockerfile: string) => (await unusedExports({ ...files, Dockerfile: dockerfile })).length;
+  assert.equal(await left('WORKDIR /app\nCOPY docker/proxy.ts /app/src/proxy.ts\n'), 0);
+  assert.equal(await left('WORKDIR /app\nCOPY docker/proxy.ts ./\n'), 0);
+  assert.equal(await left('WORKDIR /app\nCOPY docker/proxy.ts ./lib\n'), 2);
+  assert.equal(await left('WORKDIR /app\nCOPY docker/proxy.ts /opt/src/\n'), 2);
+  assert.equal(await left('WORKDIR /app\nCOPY docker/proxy.ts ./src/helper.ts\n'), 2);
+});
+
 test('a swizzled Docusaurus theme module keeps its default export only', async () => {
   const source = 'export const helper = 1;\nexport default { a: 1 };\n';
   const inSite = await unusedExports({
