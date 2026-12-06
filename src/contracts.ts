@@ -82,6 +82,8 @@ export interface UnshitConfig {
   godFileMaxHooks: number;
   complexityMax: number;
   cloneMinTokens: number;
+  /** Read `<style>` blocks in `.vue`/`.svelte`/`.astro` as stylesheets in `css/design-drift`. Off by default. */
+  scanComponentStyles: boolean;
   aiRunner: 'opencode' | 'claude';
   aiModel?: string;
   verifyCommand?: string;
