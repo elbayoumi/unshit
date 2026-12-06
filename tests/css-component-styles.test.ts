@@ -180,3 +180,37 @@ test('scanComponentStyles ignores :root and var() fallbacks inside a component, 
   const drift = await driftFindings({ 'src/tokens.css': TOKENS, 'src/Tok.vue': component }, { scanComponentStyles: true });
   assert.equal(drift.length, 0);
 });
+
+test('commented component styles create no drift and do not change a live style span', async () => {
+  for (const ext of ['vue', 'svelte', 'astro']) {
+    const file = `src/Commented.${ext}`;
+    const component = [
+      '<!--',
+      '<style>.example { color: #abcdef; }</style>',
+      '<script>',
+      '-->',
+      '<style scoped>',
+      '  .live { color: #ffffff; }',
+      '</style>',
+      '<!-- <style>.later { color: #abcdef; }</style>',
+    ].join('\n');
+    const drift = await driftFindings(
+      { 'src/tokens.css': TOKENS, [file]: component }, { scanComponentStyles: true },
+    );
+    assert.deepEqual(drift.map((f) => [f.file, f.span.line, f.span.column]), [[file, 6, 18]]);
+    assert.match(drift[0]!.message, /use var\(--surface\)/);
+  }
+});
+
+test('script comment delimiters do not hide live component styles', async () => {
+  const drift = await driftFindings({
+    'src/tokens.css': TOKENS,
+    'src/CommentMarker.vue': [
+      '<script>',
+      'const marker = "<!--";',
+      '</script>',
+      '<style>.live { color: #ffffff; }</style>',
+    ].join('\n'),
+  }, { scanComponentStyles: true });
+  assert.deepEqual(drift.map((f) => f.span.line), [4]);
+});
