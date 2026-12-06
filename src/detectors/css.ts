@@ -6,6 +6,7 @@ import {
   HARDCODED_COLOR_RES,
   buildLineOffsets,
   extractComponentStyles,
+  findParenEnd,
   isExemptImportantContext,
   lineAtOffset,
   maskColorExemptFunctions,
@@ -218,6 +219,102 @@ export const cssDuplicateSelectorDetector: Detector = {
           span: { line: dup.line, column: 1 },
           message: `Duplicate CSS selector \`${dup.selector}\` (also defined at ${first.file}:${first.line}).`,
           evidence: dup.selector,
+        });
+      }
+    }
+    return findings;
+  },
+};
+
+// `var(--token, fallback)` where `--token` is never defined anywhere in the
+// project's stylesheets: the fallback always renders, so the token silently
+// does nothing. A fallback on a defined token is fine and stays quiet.
+function firstTopLevelComma(text: string): number {
+  let depth = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '(') depth++;
+    else if (ch === ')') depth = Math.max(0, depth - 1);
+    else if (ch === ',' && depth === 0) return i;
+  }
+  return -1;
+}
+
+function collectDefinedTokens(targets: Array<{ clean: string }>, runtimeTokens: string[] | undefined): Set<string> {
+  const defined = new Set<string>();
+  for (const { clean } of targets) {
+    const re = new RegExp(CUSTOM_PROPERTY_DEFINITION_RE);
+    let match: RegExpExecArray | null;
+    while ((match = re.exec(clean)) !== null) defined.add(`--${match[1]}`);
+  }
+  for (const token of runtimeTokens ?? []) defined.add(token.startsWith('--') ? token : `--${token}`);
+  return defined;
+}
+
+interface UndefinedTokenUse {
+  offset: number;
+  name: string;
+}
+
+function findUndefinedTokenUses(clean: string, defined: Set<string>): UndefinedTokenUse[] {
+  const uses: UndefinedTokenUse[] = [];
+  const re = /\bvar\(/gi;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(clean)) !== null) {
+    const open = match.index + match[0].length - 1;
+    const close = findParenEnd(clean, open);
+    const inner = clean.slice(open + 1, close < 0 ? clean.length : close);
+    const comma = firstTopLevelComma(inner);
+    if (comma < 0) continue;
+    const name = inner.slice(0, comma).trim();
+    if (!name.startsWith('--') || defined.has(name)) continue;
+    // A fallback is what makes the mistake silent; `var(--x)` alone fails visibly.
+    if (inner.slice(comma + 1).trim() === '') continue;
+    uses.push({ offset: match.index, name });
+  }
+  return uses;
+}
+
+export const cssUndefinedTokenDetector: Detector = {
+  id: 'css/undefined-token',
+  category: 'css',
+  tier: 'structural',
+  // Needs every stylesheet to know which custom properties exist.
+  scope: 'project',
+  severity: 'warn',
+  description: 'Flags `var(--token, fallback)` whose custom property is never defined, so the fallback always renders (skips `runtimeTokens`). With `scanComponentStyles`, it also reads `<style>` blocks in .vue/.svelte/.astro files.',
+  detect(ctx: DetectorContext): Finding[] {
+    const stylesheets = ctx.files
+      .filter((file) => CSS_EXTS.has(file.ext))
+      .map((file) => ({ file, clean: stripCommentsAndStringsPreserveLines(file.content, file.ext === '.scss') }));
+    if (stylesheets.length === 0) return [];
+
+    // Component `<style>` blocks are read only when asked for, the same way
+    // `css/design-drift` treats them: with `scanComponentStyles` off, findings
+    // in `.css`/`.scss` do not change. A token declared only inside a component
+    // therefore needs the setting on to count as defined.
+    const targets = ctx.config.scanComponentStyles ? [...stylesheets, ...componentStyles(ctx)] : stylesheets;
+    const defined = collectDefinedTokens(targets, ctx.config.runtimeTokens);
+    // With nothing defined anywhere there is no missing definition to report.
+    if (defined.size === 0) return [];
+
+    const findings: Finding[] = [];
+    for (const { file, clean } of targets) {
+      const offsets = buildLineOffsets(clean);
+      for (const use of findUndefinedTokenUses(clean, defined)) {
+        const lineNum = lineAtOffset(offsets, use.offset);
+        const lineStart = offsets[lineNum - 1] ?? 0;
+        findings.push({
+          ruleId: this.id,
+          category: this.category,
+          tier: this.tier,
+          severity: this.severity,
+          fixability: 'manual',
+          confidence: 0.95,
+          file: file.relPath,
+          span: { line: lineNum, column: use.offset - lineStart + 1 },
+          message: `\`var(${use.name}, …)\` always uses its fallback because \`${use.name}\` is never defined.`,
+          evidence: (file.lines[lineNum - 1] ?? '').trim().slice(0, 100),
         });
       }
     }

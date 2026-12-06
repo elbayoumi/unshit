@@ -91,6 +91,12 @@ export interface UnshitConfig {
   unassignedLayer?: 'ignore' | 'warn';
   structure?: StructureConfig;
   plugins?: PluginConfig[];
+  /**
+   * Custom properties the project does not define in its own stylesheets
+   * because they are set at runtime (theme values injected from server
+   * settings, for example). `css/undefined-token` never reports these.
+   */
+  runtimeTokens?: string[];
 }
 
 export interface DetectorContext {

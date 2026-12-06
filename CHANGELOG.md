@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Added
+- `css/undefined-token`: reports `var(--token, fallback)` where `--token` is never defined in the project's stylesheets, so the fallback always renders and the token does nothing. Tokens set at runtime belong in the new `runtimeTokens` config list; with `scanComponentStyles` on it also reads component `<style>` blocks. ([#62](https://github.com/elbayoumi/unshit/issues/62))
 - `css/design-drift` reads `<style>` and `<style scoped>` blocks in `.vue`, `.svelte` and `.astro` files when the new `scanComponentStyles` setting is on, reusing the tokens declared in `.css`/`.scss`. The setting is off by default, so existing findings, scores and exit codes do not change. ([#57](https://github.com/elbayoumi/unshit/issues/57))
 - `unshit standards [path]`: opt-in, experimental report of each benchmarked rule per language family as measured, advisory or not-assessed, with standard references and their match level. It changes no other command.
 - Rule cards (`src/standards/cards.ts`) with a test that checks rule names, fixtures and that no citation claims more than was verified.
